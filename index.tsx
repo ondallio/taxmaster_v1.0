@@ -1,0 +1,1016 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { createRoot } from 'react-dom/client';
+import { 
+  LayoutDashboard, 
+  Building2, 
+  Calculator, 
+  FileText, 
+  Plus, 
+  Search, 
+  ChevronRight, 
+  AlertCircle, 
+  CheckCircle2, 
+  XCircle, 
+  TrendingUp, 
+  Users, 
+  Calendar,
+  ArrowLeft,
+  Download,
+  LogOut,
+  User as UserIcon,
+  Lock,
+  ShieldCheck,
+  HelpCircle,
+  Info,
+  ChevronDown,
+  Loader2,
+  Cloud,
+  Settings
+} from 'lucide-react';
+import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
+import fontkit from '@pdf-lib/fontkit';
+import { initializeApp } from 'firebase/app';
+import { getFirestore, collection, getDocs, addDoc, updateDoc, doc, setDoc, query, where } from 'firebase/firestore';
+
+// --- Types & Interfaces ---
+
+type UserRole = 'admin' | 'staff';
+
+interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+}
+
+type CompanySize = 'small' | 'medium' | 'large';
+type LocationType = 'capital' | 'non_capital';
+
+interface Company {
+  id: string;
+  name: string;
+  businessNumber: string; // 000-00-00000
+  ceoName: string;
+  industry: string;
+  size: CompanySize;
+  location: LocationType;
+  isExcluded: boolean; // 소비성서비스업 등
+  isForeignCeo: boolean;
+  createdAt: string;
+  ownerId: string; // 담당자 ID (권한 관리용)
+  monthlyData?: MonthlyCount[]; // Firebase 저장용 (간소화를 위해 문서 내 포함)
+}
+
+interface MonthlyCount {
+  year: number;
+  month: number;
+  total: number;
+  youth: number;
+}
+
+interface TaxCreditResult {
+  year: number;
+  totalIncrease: number;
+  youthIncrease: number;
+  generalIncrease: number;
+  youthAmount: number;
+  generalAmount: number;
+  totalAmount: number;
+  isEligible: boolean;
+  status: 'calculated' | 'applied' | 'refund_possible';
+}
+
+// --- Constants (2024년 기준 공제금액) ---
+const CREDIT_RATES = {
+  small: {
+    capital: { youth: 14_500_000, general: 8_500_000 },
+    non_capital: { youth: 15_500_000, general: 9_500_000 },
+  },
+  medium: {
+    capital: { youth: 8_000_000, general: 4_500_000 },
+    non_capital: { youth: 8_000_000, general: 4_500_000 },
+  },
+  large: {
+    capital: { youth: 4_000_000, general: 0 },
+    non_capital: { youth: 4_000_000, general: 0 },
+  }
+};
+
+// --- DB Service Abstraction ---
+
+let db: any = null; // Firestore instance
+let isFirebaseConnected = false;
+
+const initFirebase = (config: any) => {
+  try {
+    const app = initializeApp(config);
+    db = getFirestore(app);
+    isFirebaseConnected = true;
+    return true;
+  } catch (e) {
+    console.error("Firebase Init Error", e);
+    return false;
+  }
+};
+
+// --- Mock Data ---
+
+const MOCK_USERS: User[] = [
+  { id: 'admin-1', email: 'admin@taxcorp.com', name: '김관리', role: 'admin' },
+  { id: 'staff-1', email: 'staff@taxcorp.com', name: '이담당', role: 'staff' },
+  { id: 'staff-2', email: 'park@taxcorp.com', name: '박담당', role: 'staff' } 
+];
+
+const MOCK_COMPANIES: Company[] = [
+  {
+    id: '1',
+    name: '(주)타우코드',
+    businessNumber: '123-45-67890',
+    ceoName: '김대표',
+    industry: '소프트웨어 개발',
+    size: 'small',
+    location: 'non_capital',
+    isExcluded: false,
+    isForeignCeo: false,
+    createdAt: '2024-01-15',
+    ownerId: 'staff-1'
+  },
+  {
+    id: '2',
+    name: '(주)ABC물류',
+    businessNumber: '222-33-44444',
+    ceoName: '박물류',
+    industry: '운수업',
+    size: 'small',
+    location: 'capital',
+    isExcluded: false,
+    isForeignCeo: false,
+    createdAt: '2024-02-01',
+    ownerId: 'staff-1'
+  }
+];
+
+// --- Components ---
+
+const Card = ({ children, className = "" }: { children?: React.ReactNode, className?: string }) => (
+  <div className={`bg-white rounded-xl border border-slate-200 shadow-sm ${className}`}>
+    {children}
+  </div>
+);
+
+const Badge = ({ children, variant = 'default' }: { children?: React.ReactNode, variant?: 'default' | 'success' | 'warning' | 'danger' | 'neutral' | 'indigo' }) => {
+  const styles = {
+    default: 'bg-slate-100 text-slate-700',
+    success: 'bg-emerald-50 text-emerald-700 border border-emerald-100',
+    warning: 'bg-amber-50 text-amber-700 border border-amber-100',
+    danger: 'bg-rose-50 text-rose-700 border border-rose-100',
+    neutral: 'bg-gray-50 text-gray-600 border border-gray-100',
+    indigo: 'bg-indigo-50 text-indigo-700 border border-indigo-100'
+  };
+  return (
+    <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${styles[variant]}`}>
+      {children}
+    </span>
+  );
+};
+
+const Button = ({ children, onClick, variant = 'primary', className = "", disabled = false, type = "button", title }: { children?: React.ReactNode, onClick?: () => void, variant?: 'primary' | 'secondary' | 'outline' | 'ghost', className?: string, disabled?: boolean, type?: "button" | "submit", title?: string }) => {
+  const base = "px-4 py-2 rounded-lg font-medium text-sm transition-colors flex items-center justify-center gap-2";
+  const variants = {
+    primary: "bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50",
+    secondary: "bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50",
+    outline: "border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-50",
+    ghost: "text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+  };
+  return (
+    <button type={type} onClick={onClick} className={`${base} ${variants[variant]} ${className}`} disabled={disabled} title={title}>
+      {children}
+    </button>
+  );
+};
+
+// Utils
+const formatCurrency = (amount: number) => {
+  return new Intl.NumberFormat('ko-KR', { style: 'currency', currency: 'KRW', maximumFractionDigits: 0 }).format(amount);
+};
+const formatNumber = (num: number) => {
+  return new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 }).format(num);
+};
+
+// --- Firebase Config Modal ---
+const FirebaseConfigModal = ({ isOpen, onClose, onConnect }: { isOpen: boolean, onClose: () => void, onConnect: (config: any) => void }) => {
+  const [configStr, setConfigStr] = useState('');
+  const [error, setError] = useState('');
+
+  if (!isOpen) return null;
+
+  const handleConnect = () => {
+    try {
+      // Allow user to paste JSON or just key-value pairs loosely, but standard is JSON
+      // If user inputs just API key, we can't connect. Need full config.
+      // For UX, let's assume they paste the full config object from Firebase Console.
+      
+      // Clean up the string to make it valid JSON if they pasted JS object code
+      let cleaned = configStr.replace(/(\w+):/g, '"$1":').replace(/'/g, '"').replace(/,(\s*})/g, '$1');
+      // If it starts with const firebaseConfig =, remove it
+      if (cleaned.includes('=')) {
+        cleaned = cleaned.split('=')[1].trim();
+        if (cleaned.endsWith(';')) cleaned = cleaned.slice(0, -1);
+      }
+      
+      const config = JSON.parse(cleaned);
+      if (!config.apiKey || !config.projectId) {
+        throw new Error("올바른 Firebase 설정 객체가 아닙니다. apiKey와 projectId가 필요합니다.");
+      }
+      onConnect(config);
+    } catch (e) {
+      setError("설정을 파싱할 수 없습니다. Firebase Console의 설정 객체(JSON)를 정확히 입력해주세요.");
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+      <Card className="w-full max-w-lg p-6 animate-in fade-in zoom-in duration-200">
+        <div className="flex items-center gap-2 mb-4 text-slate-900">
+          <Cloud className="text-orange-500" />
+          <h2 className="text-xl font-bold">Google Cloud (Firebase) 연결</h2>
+        </div>
+        <p className="text-sm text-slate-500 mb-4">
+          데이터를 실제 클라우드 DB에 저장하려면 Firebase 프로젝트 설정이 필요합니다.<br/>
+          <a href="https://console.firebase.google.com/" target="_blank" className="text-blue-600 hover:underline">Firebase Console</a> {'>'} Project settings {'>'} General {'>'} Your apps에서 
+          <code>firebaseConfig</code> 객체를 복사하여 붙여넣으세요.
+        </p>
+        
+        <textarea
+          className="w-full h-40 font-mono text-xs bg-slate-900 text-slate-200 p-3 rounded-lg border border-slate-700 mb-4 focus:ring-2 focus:ring-blue-500 outline-none"
+          placeholder={`{
+  "apiKey": "AIzaSy...",
+  "authDomain": "...",
+  "projectId": "...",
+  "storageBucket": "...",
+  "messagingSenderId": "...",
+  "appId": "..."
+}`}
+          value={configStr}
+          onChange={e => setConfigStr(e.target.value)}
+        />
+        
+        {error && <div className="mb-4 text-xs text-rose-500 bg-rose-50 p-2 rounded">{error}</div>}
+
+        <div className="flex gap-2 justify-end">
+          <Button variant="outline" onClick={onClose}>취소 (데모 모드)</Button>
+          <Button onClick={handleConnect}>연결하기</Button>
+        </div>
+      </Card>
+    </div>
+  );
+};
+
+// --- Application Screens ---
+
+// 0. Login Screen
+const LoginScreen = ({ onLogin, onConnectCloud }: { onLogin: (user: User) => void, onConnectCloud: () => void }) => {
+  const [email, setEmail] = useState('staff@taxcorp.com');
+  const [password, setPassword] = useState('1234');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+
+    // Simulate API Call for Auth (DB Auth is separate in this hybrid model)
+    setTimeout(() => {
+      const user = MOCK_USERS.find(u => u.email === email);
+      if (user) {
+        onLogin(user);
+      } else {
+        setError('이메일 또는 비밀번호를 확인해주세요.');
+        setLoading(false);
+      }
+    }, 800);
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
+      <div className="max-w-md w-full">
+        <div className="text-center mb-8">
+          <div className="flex items-center justify-center gap-2 text-3xl font-bold text-slate-900 mb-2">
+            <Calculator className="text-blue-600 w-8 h-8" />
+            <span>TaxMaster</span>
+          </div>
+          <p className="text-slate-500">통합고용세액공제 관리 전문가 시스템</p>
+        </div>
+
+        <Card className="p-8 shadow-xl">
+          <h2 className="text-xl font-bold text-slate-900 mb-6">로그인</h2>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">이메일</label>
+              <input 
+                type="email"
+                required
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                placeholder="name@company.com"
+                value={email}
+                onChange={e => setEmail(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">비밀번호</label>
+              <input 
+                type="password"
+                required
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                placeholder="••••••••"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+              />
+            </div>
+
+            {error && (
+              <div className="bg-rose-50 text-rose-600 text-sm p-3 rounded-lg flex items-center gap-2">
+                <AlertCircle size={14} /> {error}
+              </div>
+            )}
+
+            <Button type="submit" className="w-full py-3" disabled={loading}>
+              {loading ? '로그인 중...' : '로그인'}
+            </Button>
+          </form>
+
+          <div className="mt-6 pt-6 border-t border-slate-100">
+             <Button variant="outline" className="w-full text-xs mb-4" onClick={onConnectCloud}>
+               {isFirebaseConnected ? (
+                 <><Cloud size={14} className="text-emerald-500" /> Google Cloud 연결됨</>
+               ) : (
+                 <><Cloud size={14} /> Google Cloud DB 연결 (옵션)</>
+               )}
+             </Button>
+            
+            <div className="text-xs text-slate-500 text-center mb-4">데모 계정 정보 (클릭하여 복사)</div>
+            <div className="grid grid-cols-2 gap-3">
+              <button 
+                onClick={() => setEmail('admin@taxcorp.com')}
+                className="text-xs bg-slate-50 p-2 rounded border hover:bg-slate-100 text-left"
+              >
+                <span className="font-bold block text-slate-900">관리자 (Admin)</span>
+                admin@taxcorp.com
+              </button>
+              <button 
+                onClick={() => setEmail('staff@taxcorp.com')}
+                className="text-xs bg-slate-50 p-2 rounded border hover:bg-slate-100 text-left"
+              >
+                <span className="font-bold block text-slate-900">담당자 (Staff)</span>
+                staff@taxcorp.com
+              </button>
+            </div>
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+};
+
+// 1. Dashboard
+const Dashboard = ({ user, companies, onNavigate, refresh }: { user: User, companies: Company[], onNavigate: (page: string, id?: string) => void, refresh: () => void }) => {
+  const visibleCompanies = useMemo(() => {
+    if (user.role === 'admin') return companies;
+    return companies.filter(c => c.ownerId === user.id);
+  }, [user, companies]);
+
+  const stats = useMemo(() => {
+    return {
+      total: visibleCompanies.length,
+      eligible: visibleCompanies.filter(c => !c.isExcluded).length,
+      excluded: visibleCompanies.filter(c => c.isExcluded).length,
+      reviewNeeded: visibleCompanies.filter(c => c.size === 'small').length,
+    };
+  }, [visibleCompanies]);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col md:flex-row justify-between md:items-center gap-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold text-slate-900">
+              {user.role === 'admin' ? '전체 거래처 현황 (관리자)' : '내 담당 거래처'}
+            </h1>
+            {isFirebaseConnected && <Badge variant="indigo">Live DB</Badge>}
+          </div>
+          <p className="text-slate-500 text-sm mt-1">
+            {user.name}님, {isFirebaseConnected ? '클라우드 데이터베이스에 연결되어 있습니다.' : '현재 데모 모드입니다 (새로고침 시 데이터 초기화).'}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Button variant="ghost" onClick={refresh} title="새로고침"><Settings size={16} /></Button>
+          <Button onClick={() => onNavigate('register')}>
+            <Plus size={16} /> 회사 등록
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <Card className="p-5">
+          <div className="text-slate-500 text-sm font-medium">관리 대상 회사</div>
+          <div className="text-3xl font-bold text-slate-900 mt-2">{stats.total}</div>
+        </Card>
+        <Card className="p-5">
+          <div className="text-slate-500 text-sm font-medium">공제 가능 (예상)</div>
+          <div className="text-3xl font-bold text-blue-600 mt-2">{stats.eligible}</div>
+        </Card>
+        <Card className="p-5">
+          <div className="text-slate-500 text-sm font-medium">경정청구 대상</div>
+          <div className="text-3xl font-bold text-emerald-600 mt-2">2</div>
+        </Card>
+        <Card className="p-5">
+          <div className="text-slate-500 text-sm font-medium">사후관리 중</div>
+          <div className="text-3xl font-bold text-amber-600 mt-2">1</div>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 space-y-4">
+          <h2 className="text-lg font-semibold text-slate-800">거래처 목록</h2>
+          <Card className="overflow-hidden">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th className="px-5 py-3 font-medium">회사명</th>
+                  <th className="px-5 py-3 font-medium">규모</th>
+                  <th className="px-5 py-3 font-medium">상태</th>
+                  {user.role === 'admin' && <th className="px-5 py-3 font-medium">담당자</th>}
+                  <th className="px-5 py-3 font-medium text-right">관리</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {visibleCompanies.length === 0 ? (
+                  <tr>
+                    <td colSpan={user.role === 'admin' ? 5 : 4} className="px-5 py-10 text-center text-slate-500">
+                      등록된 회사가 없습니다.
+                    </td>
+                  </tr>
+                ) : (
+                  visibleCompanies.map(company => (
+                    <tr key={company.id} className="hover:bg-slate-50 transition-colors">
+                      <td className="px-5 py-3">
+                        <div className="font-medium text-slate-900">{company.name}</div>
+                        <div className="text-xs text-slate-400">{company.industry}</div>
+                      </td>
+                      <td className="px-5 py-3">
+                        <span className="text-slate-600">
+                          {company.size === 'small' ? '중소' : company.size === 'medium' ? '중견' : '대기업'}
+                          / {company.location === 'capital' ? '수도권' : '지방'}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3">
+                        {company.isExcluded ? (
+                          <Badge variant="danger">공제불가</Badge>
+                        ) : (
+                          <Badge variant="success">가능성 높음</Badge>
+                        )}
+                      </td>
+                      {user.role === 'admin' && (
+                        <td className="px-5 py-3">
+                          <span className="text-slate-500 text-xs bg-slate-100 px-2 py-1 rounded">
+                            {MOCK_USERS.find(u => u.id === company.ownerId)?.name || '미배정'}
+                          </span>
+                        </td>
+                      )}
+                      <td className="px-5 py-3 text-right">
+                        <Button variant="ghost" className="inline-flex h-8 px-2" onClick={() => onNavigate('detail', company.id)}>
+                          상세 <ChevronRight size={14} />
+                        </Button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </Card>
+        </div>
+
+        <div className="space-y-4">
+          <h2 className="text-lg font-semibold text-slate-800">알림 센터</h2>
+          <Card className="p-0 divide-y divide-slate-100">
+            {visibleCompanies.some(c => c.name.includes('타우코드')) && (
+              <div className="p-4 flex gap-3 items-start hover:bg-slate-50 cursor-pointer">
+                <div className="bg-blue-100 text-blue-600 p-2 rounded-lg shrink-0">
+                  <TrendingUp size={18} />
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-slate-900">(주)타우코드</p>
+                  <p className="text-xs text-slate-500 mt-1">인원 1명 추가 채용 시 약 1,550만원 추가 공제 가능합니다.</p>
+                </div>
+              </div>
+            )}
+            
+            {visibleCompanies.length > 0 && (
+              <div className="p-4 text-center">
+                 <p className="text-xs text-slate-400">모든 알림을 확인했습니다.</p>
+              </div>
+            )}
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// 2. Eligibility Check (Q&A) - (Same as before)
+const EligibilityCheck = ({ onComplete }: { onComplete: (eligible: boolean) => void }) => {
+  const [step, setStep] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, any>>({});
+  const questions = [
+    { id: 'size', title: '귀사의 기업 규모는 무엇입니까?', options: [{ value: 'small', label: '중소기업' }, { value: 'medium', label: '중견기업' }, { value: 'large', label: '대기업' }] },
+    { id: 'location', title: '본점 또는 주된 사업장의 소재지는 어디입니까?', options: [{ value: 'capital', label: '수도권 (서울, 인천, 경기)' }, { value: 'non_capital', label: '비수도권 (지방)' }] },
+    { id: 'industry', title: '소비성 서비스업(호텔, 주점 등)에 해당합니까?', options: [{ value: 'no', label: '아니오' }, { value: 'yes', label: '예 (공제 제외)' }] },
+    { id: 'increase', title: '전년 대비 상시근로자 수가 증가했습니까?', options: [{ value: 'yes', label: '예, 증가했습니다' }, { value: 'no', label: '아니오' }] }
+  ];
+  const handleAnswer = (value: any) => {
+    const currentQ = questions[step];
+    const newAnswers = { ...answers, [currentQ.id]: value };
+    setAnswers(newAnswers);
+    if (step < questions.length - 1) setStep(step + 1);
+    else {
+      const isEligible = newAnswers.industry === 'no' && newAnswers.increase === 'yes';
+      onComplete(isEligible);
+    }
+  };
+  return (
+    <div className="max-w-2xl mx-auto py-10">
+      <Card className="p-8">
+        <h2 className="text-2xl font-bold mb-6 text-center">세액공제 자격 확인</h2>
+        <div className="mb-8">
+          <div className="h-2 bg-slate-100 rounded-full"><div className="h-2 bg-blue-600 rounded-full transition-all duration-300" style={{ width: `${((step + 1) / questions.length) * 100}%` }}></div></div>
+        </div>
+        <h3 className="text-xl font-medium text-slate-800 mb-6 text-center">{questions[step].title}</h3>
+        <div className="grid gap-3">
+          {questions[step].options.map((opt, idx) => (
+            <button key={opt.value} className="w-full text-left p-4 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50 transition-all flex items-center gap-3 group" onClick={() => handleAnswer(opt.value)}>
+              <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center text-sm font-bold group-hover:bg-blue-200 group-hover:text-blue-700">{idx + 1}</div>
+              <span className="font-medium text-slate-700 group-hover:text-blue-900">{opt.label}</span>
+            </button>
+          ))}
+        </div>
+      </Card>
+    </div>
+  );
+};
+
+// 3. Company Detail & Logic (Updated for Async DB)
+const CompanyDetail = ({ company, onBack, onUpdateData }: { company: Company, onBack: () => void, onUpdateData: (id: string, data: MonthlyCount[]) => Promise<void> }) => {
+  const [activeTab, setActiveTab] = useState<'input' | 'analysis' | 'report'>('input');
+  const [selectedYear, setSelectedYear] = useState<number>(2024);
+  const years = [2021, 2022, 2023, 2024];
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  
+  // Initialize with DB data or default
+  const [monthlyData, setMonthlyData] = useState<MonthlyCount[]>(() => {
+    if (company.monthlyData && company.monthlyData.length > 0) return company.monthlyData;
+    
+    // Default Mock Generation if empty
+    const data: MonthlyCount[] = [];
+    [2020, 2021, 2022, 2023, 2024].forEach(year => {
+      const baseTotal = 15 + (year - 2020) * 2; 
+      const baseYouth = 5 + (year - 2020);
+      for (let m = 1; m <= 12; m++) {
+        data.push({ year, month: m, total: baseTotal, youth: baseYouth });
+      }
+    });
+    return data;
+  });
+
+  const handleSaveData = async () => {
+    setIsSaving(true);
+    try {
+      await onUpdateData(company.id, monthlyData);
+      alert('데이터가 저장되었습니다.');
+    } catch (e) {
+      console.error(e);
+      alert('저장 실패');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const calculateAnnual = (year: number) => {
+    const yearData = monthlyData.filter(d => d.year === year);
+    if (yearData.length === 0) return { total: 0, youth: 0 };
+    const totalSum = yearData.reduce((sum, d) => sum + d.total, 0);
+    const youthSum = yearData.reduce((sum, d) => sum + d.youth, 0);
+    return { total: totalSum / yearData.length, youth: youthSum / yearData.length };
+  };
+
+  const analyzeTaxCredit = (targetYear: number): TaxCreditResult => {
+    const curr = calculateAnnual(targetYear);
+    const prev = calculateAnnual(targetYear - 1);
+    const totalIncrease = Math.max(0, curr.total - prev.total);
+    const youthIncreaseRaw = Math.max(0, curr.youth - prev.youth);
+    let realYouthIncrease = 0;
+    let realGeneralIncrease = 0;
+    if (totalIncrease > 0) {
+      realYouthIncrease = Math.min(totalIncrease, youthIncreaseRaw);
+      realGeneralIncrease = totalIncrease - realYouthIncrease;
+    }
+    const rates = CREDIT_RATES[company.size][company.location];
+    const youthAmount = Math.floor(realYouthIncrease * rates.youth);
+    const generalAmount = Math.floor(realGeneralIncrease * rates.general);
+    return {
+      year: targetYear,
+      totalIncrease,
+      youthIncrease: realYouthIncrease,
+      generalIncrease: realGeneralIncrease,
+      youthAmount,
+      generalAmount,
+      totalAmount: youthAmount + generalAmount,
+      isEligible: (youthAmount + generalAmount) > 0,
+      status: 'calculated'
+    };
+  };
+
+  const currentResult = analyzeTaxCredit(selectedYear);
+
+  // PDF Generation (Same logic)
+  const generatePDF = async () => {
+    setIsGeneratingPdf(true);
+    try {
+      const pdfDoc = await PDFDocument.create();
+      pdfDoc.registerFontkit(fontkit);
+      const fontUrl = 'https://fonts.gstatic.com/s/nanumgothic/v23/PN_3Rfi-oW3hYwmKDpxS7F_z_tLfxno.woff2';
+      const fontBytes = await fetch(fontUrl).then(res => res.arrayBuffer());
+      const customFont = await pdfDoc.embedFont(fontBytes);
+      const page = pdfDoc.addPage([595.28, 841.89]);
+      const { width, height } = page.getSize();
+      const drawText = (text: string, x: number, y: number, size: number = 10, color = rgb(0,0,0), align: 'left' | 'center' | 'right' = 'left') => {
+        const textWidth = customFont.widthOfTextAtSize(text, size);
+        let xPos = x;
+        if (align === 'center') xPos = x - textWidth / 2;
+        if (align === 'right') xPos = x - textWidth;
+        page.drawText(text, { x: xPos, y, size, font: customFont, color });
+      };
+      const drawLine = (y: number) => { page.drawLine({ start: { x: 50, y }, end: { x: width - 50, y }, thickness: 1, color: rgb(0.8, 0.8, 0.8) }); };
+      let y = height - 60;
+      drawText('통합고용세액공제 공제세액계산서 (예상)', width / 2, y, 18, rgb(0, 0, 0), 'center'); y -= 30;
+      drawText(`귀속연도: ${selectedYear}년`, width / 2, y, 12, rgb(0.4, 0.4, 0.4), 'center'); y -= 40;
+      drawLine(y); y -= 20;
+      drawText('1. 기업 기본 정보', 50, y, 12, rgb(0, 0, 0.5)); y -= 25;
+      drawText(`상호: ${company.name}`, 60, y); drawText(`사업자번호: ${company.businessNumber}`, 300, y); y -= 20;
+      drawText(`대표자: ${company.ceoName}`, 60, y); drawText(`기업규모: ${company.size === 'small' ? '중소기업' : '중견/대기업'}`, 300, y); y -= 20;
+      drawLine(y); y -= 40;
+      drawText('2. 세액공제 계산 내역', 50, y, 12, rgb(0, 0, 0.5)); y -= 30;
+      const col1 = 60; const col2 = 200; const col3 = 350; const col4 = 480;
+      page.drawRectangle({ x: 50, y: y - 5, width: width - 100, height: 25, color: rgb(0.95, 0.95, 0.95) });
+      drawText('구분', col1, y, 10); drawText('증가 인원', col2, y, 10); drawText('1인당 공제액', col3, y, 10); drawText('공제 금액', col4, y, 10); y -= 30;
+      const rates = CREDIT_RATES[company.size][company.location];
+      drawText('청년 및 취약계층', col1, y); drawText(`${formatNumber(currentResult.youthIncrease)}명`, col2, y); drawText(`${formatCurrency(rates.youth)}`, col3, y); drawText(`${formatCurrency(currentResult.youthAmount)}`, col4, y); y -= 25;
+      drawText('일반 근로자', col1, y); drawText(`${formatNumber(currentResult.generalIncrease)}명`, col2, y); drawText(`${formatCurrency(rates.general)}`, col3, y); drawText(`${formatCurrency(currentResult.generalAmount)}`, col4, y); y -= 25;
+      drawLine(y + 10); y -= 10;
+      drawText('합계 (공제세액)', col1, y, 12, rgb(0,0,0)); drawText(`${formatCurrency(currentResult.totalAmount)}`, col4, y, 12, rgb(0, 0.4, 0.8)); y -= 60;
+      drawText('* 본 문서는 추정치이며, 실제 신고 시에는 세무 전문가의 검토가 필요합니다.', 50, y, 9, rgb(0.5, 0.5, 0.5)); y -= 15;
+      drawText('* 최저한세 적용 여부 및 사후관리 요건을 반드시 확인하시기 바랍니다.', 50, y, 9, rgb(0.5, 0.5, 0.5));
+      const pdfBytes = await pdfDoc.save();
+      const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a'); link.href = url; link.download = `${company.name}_${selectedYear}_세액공제계산서.pdf`;
+      document.body.appendChild(link); link.click(); document.body.removeChild(link); URL.revokeObjectURL(url);
+    } catch (error) {
+      alert('PDF Error: ' + (error as Error).message);
+    } finally { setIsGeneratingPdf(false); }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center gap-3">
+        <Button variant="ghost" className="px-2" onClick={onBack}><ArrowLeft size={20} /></Button>
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold text-slate-900">{company.name}</h1>
+            {isFirebaseConnected && <Cloud size={16} className="text-emerald-500" />}
+          </div>
+          <p className="text-slate-500 text-sm">{company.businessNumber} | {company.ceoName} | {company.size === 'small' ? '중소기업' : '중견/대기업'}</p>
+        </div>
+        <div className="ml-auto flex gap-2">
+          {['input', 'analysis', 'report'].map((tab) => (
+            <button key={tab} onClick={() => setActiveTab(tab as any)} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${activeTab === tab ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'}`}>
+              {tab === 'input' && '데이터 입력'} {tab === 'analysis' && '세액공제 분석'} {tab === 'report' && '보고서/서류'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {activeTab === 'input' && (
+        <div className="space-y-6">
+          <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 flex gap-3">
+            <Info className="text-amber-600 shrink-0 mt-0.5" size={20} />
+            <div className="text-sm text-amber-800">
+              <h4 className="font-bold mb-1">💡 12월에 입사해도 1명으로 계산되나요?</h4>
+              <p><strong>아닙니다.</strong> 상시근로자 수는 매월 말일 현재의 인원을 합하여 12(개월)로 나눈 <strong>연평균 인원</strong>을 사용합니다.</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card className="p-6">
+              <div className="flex items-center justify-between mb-6">
+                <h3 className="font-bold text-lg flex items-center gap-2"><Calendar size={18} /> 월별 인원 현황</h3>
+                <div className="flex gap-2">
+                  <select className="appearance-none bg-slate-100 border border-slate-200 text-slate-700 py-2 pl-4 pr-8 rounded-lg font-bold focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer" value={selectedYear} onChange={(e) => setSelectedYear(Number(e.target.value))}>
+                    {years.map(y => (<option key={y} value={y}>{y}년</option>))}
+                  </select>
+                  <Button onClick={handleSaveData} disabled={isSaving}>
+                     {isSaving ? '저장 중...' : '저장'}
+                  </Button>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-center">
+                  <thead className="bg-slate-50 text-slate-500"><tr><th className="py-2 px-2 border-b">월</th><th className="py-2 px-2 border-b w-1/3">전체 근로자</th><th className="py-2 px-2 border-b w-1/3">청년등 근로자</th></tr></thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {monthlyData.filter(d => d.year === selectedYear).map((data) => (
+                      <tr key={data.month}>
+                        <td className="py-2 font-medium text-slate-600">{data.month}월</td>
+                        <td className="py-1"><input type="number" className="w-full text-center p-1 border rounded bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition-all tabular-nums" value={data.total} onChange={(e) => { const val = Number(e.target.value); setMonthlyData(prev => prev.map(p => (p.year === selectedYear && p.month === data.month) ? { ...p, total: val } : p)); }} /></td>
+                        <td className="py-1"><input type="number" className="w-full text-center p-1 border rounded bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition-all tabular-nums" value={data.youth} onChange={(e) => { const val = Number(e.target.value); setMonthlyData(prev => prev.map(p => (p.year === selectedYear && p.month === data.month) ? { ...p, youth: val } : p)); }} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="mt-4 bg-slate-50 p-3 rounded-lg flex justify-between text-sm font-medium"><span>{selectedYear}년 연평균</span><span className="tabular-nums">전체 {formatNumber(calculateAnnual(selectedYear).total)}명 / 청년 {formatNumber(calculateAnnual(selectedYear).youth)}명</span></div>
+            </Card>
+            <div className="space-y-6">
+              <Card className="p-6">
+                <h3 className="font-bold text-lg mb-4 flex items-center gap-2"><Calendar size={18} /> {selectedYear - 1}년 (직전연도) 요약</h3>
+                <div className="bg-slate-50 p-4 rounded-lg space-y-3">
+                  <div className="flex justify-between items-center"><span className="text-slate-600">{selectedYear - 1}년 전체 연평균</span><input type="number" className="w-24 text-right p-1 rounded border tabular-nums bg-white" value={formatNumber(calculateAnnual(selectedYear - 1).total)} readOnly /></div>
+                  <div className="flex justify-between items-center"><span className="text-slate-600">{selectedYear - 1}년 청년등 연평균</span><input type="number" className="w-24 text-right p-1 rounded border tabular-nums bg-white" value={formatNumber(calculateAnnual(selectedYear - 1).youth)} readOnly /></div>
+                </div>
+                <div className="mt-4 pt-4 border-t border-slate-100">
+                  <h4 className="font-bold text-sm text-slate-700 mb-2">📊 전년 대비 증감 분석</h4>
+                  <div className="grid grid-cols-2 gap-3 text-center">
+                     <div className={`p-2 rounded ${currentResult.totalIncrease > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}><div className="text-xs">전체 인원</div><div className="font-bold tabular-nums">{currentResult.totalIncrease > 0 ? '+' : ''}{formatNumber(currentResult.totalIncrease)}명</div></div>
+                     <div className={`p-2 rounded ${currentResult.youthIncrease > 0 ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-500'}`}><div className="text-xs">청년등 인원</div><div className="font-bold tabular-nums">{currentResult.youthIncrease > 0 ? '+' : ''}{formatNumber(currentResult.youthIncrease)}명</div></div>
+                  </div>
+                </div>
+              </Card>
+            </div>
+          </div>
+        </div>
+      )}
+      {activeTab === 'analysis' && (
+        <div className="space-y-6">
+           <div className="flex items-center justify-between"><h3 className="text-lg font-bold">연도별 세액공제 분석</h3><div className="flex gap-2">{years.map(y => (<button key={y} onClick={() => setSelectedYear(y)} className={`px-3 py-1 rounded text-sm font-medium transition-colors ${selectedYear === y ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border'}`}>{y}년</button>))}</div></div>
+           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <Card className="p-6 md:col-span-2">
+              <h3 className="font-bold text-lg mb-6 flex items-center gap-2 text-slate-800"><Calculator className="text-blue-600" /> {selectedYear}년 귀속 세액공제 계산</h3>
+              <div className="space-y-8">
+                <div>
+                  <h4 className="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-3">2. 공제세액 산출</h4>
+                  <div className="border rounded-lg overflow-hidden">
+                    <table className="w-full text-sm">
+                      <thead className="bg-slate-50 text-slate-600 border-b"><tr><th className="px-4 py-2 text-left">구분</th><th className="px-4 py-2 text-right">인원</th><th className="px-4 py-2 text-right">1인당 공제액</th><th className="px-4 py-2 text-right">공제금액</th></tr></thead>
+                      <tbody className="divide-y">
+                        <tr><td className="px-4 py-3 font-medium text-blue-700">청년 및 취약계층</td><td className="px-4 py-3 text-right tabular-nums">{formatNumber(currentResult.youthIncrease)}명</td><td className="px-4 py-3 text-right text-slate-500 tabular-nums">{formatCurrency(CREDIT_RATES[company.size][company.location].youth)}</td><td className="px-4 py-3 text-right font-bold text-slate-900 tabular-nums">{formatCurrency(currentResult.youthAmount)}</td></tr>
+                        <tr><td className="px-4 py-3 font-medium text-emerald-700">일반 근로자</td><td className="px-4 py-3 text-right tabular-nums">{formatNumber(currentResult.generalIncrease)}명</td><td className="px-4 py-3 text-right text-slate-500 tabular-nums">{formatCurrency(CREDIT_RATES[company.size][company.location].general)}</td><td className="px-4 py-3 text-right font-bold text-slate-900 tabular-nums">{formatCurrency(currentResult.generalAmount)}</td></tr>
+                        <tr className="bg-slate-50"><td className="px-4 py-3 font-bold text-lg" colSpan={3}>총 공제대상 세액</td><td className="px-4 py-3 text-right font-bold text-xl text-blue-600 tabular-nums">{formatCurrency(currentResult.totalAmount)}</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </Card>
+            <div className="space-y-6">
+              <Card className="p-6 bg-slate-900 text-white">
+                <div className="flex items-start justify-between"><div><h3 className="font-bold text-lg">공제 가능 상태</h3><p className="text-slate-300 text-sm mt-1">{selectedYear}년 귀속분</p></div>{currentResult.isEligible ? (<CheckCircle2 className="text-emerald-400" size={24} />) : (<XCircle className="text-rose-400" size={24} />)}</div>
+                <div className="mt-6"><div className="text-3xl font-bold tabular-nums text-emerald-400">{formatCurrency(currentResult.totalAmount)}</div></div>
+              </Card>
+              <Card className="p-6"><h3 className="font-bold text-slate-800 mb-4">다음 단계</h3><Button variant="primary" className="w-full" onClick={() => setActiveTab('report')}><FileText size={16} /> 보고서 생성으로 이동</Button></Card>
+            </div>
+           </div>
+        </div>
+      )}
+      {activeTab === 'report' && (
+        <div className="flex flex-col items-center justify-center py-20 bg-white border border-slate-200 rounded-xl border-dashed">
+          <FileText size={48} className="text-slate-300 mb-4" />
+          <h3 className="text-lg font-bold text-slate-700">보고서 생성</h3>
+          <p className="text-slate-500 mb-6 text-center max-w-md">현재 선택된 <strong>{selectedYear}년</strong> 데이터를 기준으로<br/>통합고용세액공제 계산 보고서를 생성합니다.</p>
+          <div className="flex gap-4">
+            <Button onClick={generatePDF} disabled={isGeneratingPdf}>{isGeneratingPdf ? <Loader2 className="animate-spin" size={16} /> : <Download size={16} />}{isGeneratingPdf ? '생성 중...' : 'PDF 다운로드'}</Button>
+            <Button variant="outline" onClick={() => window.print()}>인쇄하기</Button>
+          </div>
+          <div className="mt-8 flex gap-2">{years.map(y => (<button key={y} onClick={() => setSelectedYear(y)} className={`text-xs px-2 py-1 rounded ${selectedYear === y ? 'bg-slate-200 font-bold' : 'text-slate-400 hover:bg-slate-100'}`}>{y}년 데이터로 변경</button>))}</div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// 4. Register Company Form
+const RegisterCompany = ({ user, onSave, onCancel }: { user: User, onSave: (c: Company) => Promise<void>, onCancel: () => void }) => {
+  const [form, setForm] = useState<Partial<Company>>({ size: 'small', location: 'capital', isExcluded: false, isForeignCeo: false });
+  const [loading, setLoading] = useState(false);
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    await onSave({
+      id: Math.random().toString(36).substr(2, 9),
+      createdAt: new Date().toISOString(),
+      ownerId: user.id,
+      ...form as Company
+    });
+    setLoading(false);
+  };
+  return (
+    <div className="max-w-2xl mx-auto">
+      <h1 className="text-2xl font-bold mb-6 text-slate-900">새로운 거래처 등록</h1>
+      <Card className="p-6">
+        <form onSubmit={handleSubmit} className="space-y-6">
+          <div className="space-y-4">
+            <h3 className="font-bold text-slate-800 border-b pb-2">기본 정보</h3>
+            <div className="grid grid-cols-2 gap-4">
+              <div><label className="block text-sm font-medium text-slate-700 mb-1">상호 (법인명)</label><input required className="w-full border rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none" value={form.name || ''} onChange={e => setForm({...form, name: e.target.value})} placeholder="(주)회사명" /></div>
+              <div><label className="block text-sm font-medium text-slate-700 mb-1">사업자등록번호</label><input required className="w-full border rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none" value={form.businessNumber || ''} onChange={e => setForm({...form, businessNumber: e.target.value})} placeholder="000-00-00000" /></div>
+              <div><label className="block text-sm font-medium text-slate-700 mb-1">대표자 성명</label><input required className="w-full border rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none" value={form.ceoName || ''} onChange={e => setForm({...form, ceoName: e.target.value})} /></div>
+              <div><label className="block text-sm font-medium text-slate-700 mb-1">업종</label><input className="w-full border rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none" value={form.industry || ''} onChange={e => setForm({...form, industry: e.target.value})} /></div>
+            </div>
+          </div>
+          <div className="space-y-4">
+            <h3 className="font-bold text-slate-800 border-b pb-2">세액공제 판단 정보</h3>
+            <div className="grid grid-cols-2 gap-4">
+              <div><label className="block text-sm font-medium text-slate-700 mb-1">기업 규모</label><select className="w-full border rounded-lg p-2 bg-white" value={form.size} onChange={e => setForm({...form, size: e.target.value as CompanySize})}><option value="small">중소기업</option><option value="medium">중견기업</option><option value="large">대기업</option></select></div>
+              <div><label className="block text-sm font-medium text-slate-700 mb-1">사업장 소재지</label><select className="w-full border rounded-lg p-2 bg-white" value={form.location} onChange={e => setForm({...form, location: e.target.value as LocationType})}><option value="capital">수도권 (서울/인천/경기)</option><option value="non_capital">비수도권 (지방)</option></select></div>
+            </div>
+            <div className="space-y-3 pt-2">
+              <label className="flex items-center gap-3 p-3 border rounded-lg hover:bg-slate-50 cursor-pointer"><input type="checkbox" className="w-5 h-5 text-blue-600 rounded" checked={form.isExcluded} onChange={e => setForm({...form, isExcluded: e.target.checked})} /><div><div className="text-sm font-medium text-slate-900">소비성서비스업 해당</div><div className="text-xs text-slate-500">호텔업, 여관업, 주점업, 오락·유흥업 등</div></div></label>
+              <label className="flex items-center gap-3 p-3 border rounded-lg hover:bg-slate-50 cursor-pointer"><input type="checkbox" className="w-5 h-5 text-blue-600 rounded" checked={form.isForeignCeo} onChange={e => setForm({...form, isForeignCeo: e.target.checked})} /><div><div className="text-sm font-medium text-slate-900">대표자가 외국인임</div><div className="text-xs text-slate-500">외국인 투자기업 등 (공제 요건 확인 필요)</div></div></label>
+            </div>
+          </div>
+          <div className="flex gap-3 pt-4 border-t">
+            <Button variant="outline" className="flex-1" onClick={onCancel}>취소</Button>
+            <Button type="submit" className="flex-1" disabled={loading}>{loading ? '등록 중...' : '등록하기'}</Button> 
+          </div>
+        </form>
+      </Card>
+    </div>
+  );
+};
+
+// --- Main App Container ---
+
+const App = () => {
+  const [user, setUser] = useState<User | null>(null);
+  const [view, setView] = useState<'dashboard' | 'register' | 'detail' | 'check'>('dashboard');
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(null);
+  const [companies, setCompanies] = useState<Company[]>(MOCK_COMPANIES);
+  const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
+  const [isLoadingDB, setIsLoadingDB] = useState(false);
+
+  // Sync with Firestore if connected
+  const fetchCompanies = async () => {
+    if (!isFirebaseConnected) return;
+    setIsLoadingDB(true);
+    try {
+      const q = query(collection(db, 'companies'));
+      const snapshot = await getDocs(q);
+      const dbCompanies = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Company));
+      setCompanies(dbCompanies);
+    } catch (e) {
+      console.error("Fetch Error", e);
+    } finally {
+      setIsLoadingDB(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isFirebaseConnected && user) {
+      fetchCompanies();
+    }
+  }, [isFirebaseConnected, user]);
+
+  const handleNavigate = (target: string, id?: string) => {
+    if (id) setSelectedCompanyId(id);
+    setView(target as any);
+  };
+
+  const handleRegister = async (newCompany: Company) => {
+    if (isFirebaseConnected) {
+      // Save to Firestore
+      const { id, ...data } = newCompany;
+      await addDoc(collection(db, 'companies'), data);
+      await fetchCompanies(); // Refresh
+    } else {
+      setCompanies([...companies, newCompany]);
+    }
+    setView('dashboard');
+  };
+
+  const handleUpdateMonthlyData = async (id: string, data: MonthlyCount[]) => {
+    if (isFirebaseConnected) {
+       const companyRef = doc(db, 'companies', id);
+       await updateDoc(companyRef, { monthlyData: data });
+       await fetchCompanies();
+    } else {
+       setCompanies(prev => prev.map(c => c.id === id ? { ...c, monthlyData: data } : c));
+    }
+  };
+
+  const handleLogin = (loggedInUser: User) => {
+    setUser(loggedInUser);
+    setView('dashboard');
+  };
+
+  const handleConnectCloud = (config: any) => {
+    const success = initFirebase(config);
+    if (success) {
+      setIsConfigModalOpen(false);
+      alert("Google Cloud Firestore에 성공적으로 연결되었습니다.");
+      // If user is already logged in, fetch data immediately
+      if (user) fetchCompanies();
+    } else {
+      alert("연결 실패. 콘솔을 확인해주세요.");
+    }
+  };
+
+  const selectedCompany = companies.find(c => c.id === selectedCompanyId);
+
+  // Auth Guard
+  if (!user) {
+    return (
+      <>
+        <LoginScreen onLogin={handleLogin} onConnectCloud={() => setIsConfigModalOpen(true)} />
+        <FirebaseConfigModal 
+          isOpen={isConfigModalOpen} 
+          onClose={() => setIsConfigModalOpen(false)} 
+          onConnect={handleConnectCloud} 
+        />
+      </>
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex bg-slate-50 font-sans text-slate-900">
+      {/* Sidebar (same as before) */}
+      <aside className="w-64 bg-slate-900 text-slate-300 flex-shrink-0 hidden md:flex flex-col">
+        <div className="p-6">
+          <div className="flex items-center gap-2 text-white font-bold text-xl">
+            <Calculator className="text-blue-400" />
+            <span>TaxMaster</span>
+          </div>
+          <p className="text-xs text-slate-500 mt-1">통합고용세액공제 관리</p>
+        </div>
+        <nav className="flex-1 px-3 space-y-1">
+          <button onClick={() => handleNavigate('dashboard')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${view === 'dashboard' ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/20' : 'hover:bg-slate-800'}`}>
+            <LayoutDashboard size={18} /> 대시보드
+          </button>
+          <button onClick={() => handleNavigate('check')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${view === 'check' ? 'bg-blue-600 text-white' : 'hover:bg-slate-800'}`}>
+            <CheckCircle2 size={18} /> 자격 확인 Q&A
+          </button>
+        </nav>
+        <div className="p-4 border-t border-slate-800">
+          <div className="flex items-center gap-3 px-3 py-2">
+            <div className="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center shrink-0"><UserIcon size={14} /></div>
+            <div className="text-sm overflow-hidden"><div className="text-white font-medium truncate">{user.name}</div><div className="text-xs text-slate-500 flex items-center gap-1">{user.role === 'admin' ? (<><ShieldCheck size={10} /> 관리자</>) : ('담당자')}</div></div>
+            <button onClick={() => { setUser(null); setView('dashboard'); }} className="ml-auto text-slate-400 hover:text-white transition-colors" title="로그아웃"><LogOut size={16} /></button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main className="flex-1 flex flex-col h-screen overflow-hidden">
+        <header className="h-14 border-b border-slate-200 bg-white flex items-center justify-between px-6 md:hidden">
+          <div className="font-bold">TaxMaster</div>
+          <Button variant="ghost" onClick={() => setUser(null)}><LogOut size={20} /></Button>
+        </header>
+
+        <div className="flex-1 overflow-auto p-4 md:p-8">
+          <div className="max-w-7xl mx-auto">
+            {isLoadingDB && <div className="text-center py-4"><Loader2 className="animate-spin inline mr-2" /> 클라우드 데이터 동기화 중...</div>}
+            
+            {view === 'dashboard' && (
+              <Dashboard user={user} companies={companies} onNavigate={handleNavigate} refresh={fetchCompanies} />
+            )}
+            {view === 'register' && (
+              <RegisterCompany user={user} onSave={handleRegister} onCancel={() => handleNavigate('dashboard')} />
+            )}
+            {view === 'check' && (
+              <EligibilityCheck onComplete={(eligible) => { alert(eligible ? "공제 대상 가능성이 높습니다!" : "공제 대상이 아닐 수 있습니다."); handleNavigate('register'); }} />
+            )}
+            {view === 'detail' && selectedCompany && (
+              <CompanyDetail company={selectedCompany} onBack={() => handleNavigate('dashboard')} onUpdateData={handleUpdateMonthlyData} />
+            )}
+          </div>
+        </div>
+      </main>
+      
+      {/* Firebase Config Modal for logged in users who want to switch later (Optional, currently only on login) */}
+    </div>
+  );
+};
+
+// Mount
+const container = document.getElementById('root');
+if (container) {
+  const root = createRoot(container);
+  root.render(<App />);
+}
