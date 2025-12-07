@@ -45,10 +45,50 @@ ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE companies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE monthly_data ENABLE ROW LEVEL SECURITY;
 
--- RLS 정책: 사용자는 자신의 정보만 조회 가능
-CREATE POLICY "Users can view own data"
+-- RLS 정책: admin은 모든 사용자 조회 가능, 본인은 자신의 정보만 조회 가능
+CREATE POLICY "Users can view own data or admins can view all"
   ON users FOR SELECT
-  USING (auth.uid() = id);
+  USING (
+    auth.uid() = id OR
+    EXISTS (
+      SELECT 1 FROM users
+      WHERE users.id = auth.uid()
+      AND users.role = 'admin'
+    )
+  );
+
+-- RLS 정책: admin만 사용자 생성 가능
+CREATE POLICY "Admins can create users"
+  ON users FOR INSERT
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM users
+      WHERE users.id = auth.uid()
+      AND users.role = 'admin'
+    )
+  );
+
+-- RLS 정책: admin만 사용자 수정 가능
+CREATE POLICY "Admins can update users"
+  ON users FOR UPDATE
+  USING (
+    EXISTS (
+      SELECT 1 FROM users
+      WHERE users.id = auth.uid()
+      AND users.role = 'admin'
+    )
+  );
+
+-- RLS 정책: admin만 사용자 삭제 가능
+CREATE POLICY "Admins can delete users"
+  ON users FOR DELETE
+  USING (
+    EXISTS (
+      SELECT 1 FROM users
+      WHERE users.id = auth.uid()
+      AND users.role = 'admin'
+    )
+  );
 
 -- RLS 정책: admin은 모든 회사 조회 가능, staff는 자신의 회사만 조회 가능
 CREATE POLICY "Admins can view all companies, staff can view own companies"
@@ -155,9 +195,9 @@ CREATE POLICY "Users can delete monthly data for accessible companies"
   );
 
 -- 기본 사용자 데이터 삽입 (개발용)
-INSERT INTO users (id, name, password, role, created_at)
+INSERT INTO users (name, password, role)
 VALUES
-  ('user-1', '김관리', '123456', 'admin', '2024-01-01'),
-  ('user-2', '이담당', '123456', 'staff', '2024-01-01'),
-  ('user-3', '박담당', '123456', 'staff', '2024-01-01')
+  ('김관리', '123456', 'admin'),
+  ('이담당', '123456', 'staff'),
+  ('박담당', '123456', 'staff')
 ON CONFLICT DO NOTHING;

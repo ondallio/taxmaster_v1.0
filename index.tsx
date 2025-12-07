@@ -7,12 +7,13 @@ import {
   FileText, 
   Plus, 
   Search, 
-  ChevronRight, 
-  AlertCircle, 
-  CheckCircle2, 
-  XCircle, 
-  TrendingUp, 
-  Users, 
+  ChevronRight,
+  AlertCircle,
+  CheckCircle2,
+  XCircle,
+  TrendingUp,
+  TrendingDown,
+  Users,
   Calendar,
   ArrowLeft,
   Download,
@@ -80,18 +81,18 @@ interface TaxCreditResult {
   status: 'calculated' | 'applied' | 'refund_possible';
 }
 
-// --- Constants (2024년 기준 공제금액) ---
+// --- Constants (2024-2025년 기준 통합고용세액공제, 조세특례제한법 제29조의8) ---
 const CREDIT_RATES = {
   small: {
-    capital: { youth: 14_500_000, general: 8_500_000 },
-    non_capital: { youth: 15_500_000, general: 9_500_000 },
+    capital: { youth: 14_500_000, general: 8_500_000 },      // 중소기업 수도권: 청년등 1,450만원, 일반 850만원
+    non_capital: { youth: 15_500_000, general: 9_500_000 },  // 중소기업 지방: 청년등 1,550만원, 일반 950만원
   },
   medium: {
-    capital: { youth: 8_000_000, general: 4_500_000 },
+    capital: { youth: 8_000_000, general: 4_500_000 },       // 중견기업: 청년등 800만원, 일반 450만원 (지역 무관)
     non_capital: { youth: 8_000_000, general: 4_500_000 },
   },
   large: {
-    capital: { youth: 4_000_000, general: 0 },
+    capital: { youth: 4_000_000, general: 0 },               // 대기업: 청년등 400만원, 일반 0원 (지역 무관)
     non_capital: { youth: 4_000_000, general: 0 },
   }
 };
@@ -133,7 +134,35 @@ const MOCK_COMPANIES: Company[] = [
     isExcluded: false,
     isForeignCeo: false,
     createdAt: '2024-01-15',
-    ownerId: 'staff-1'
+    ownerId: 'staff-1',
+    monthlyData: [
+      // 2023년 12개월
+      { year: 2023, month: 1, total: 10, youth: 5 },
+      { year: 2023, month: 2, total: 10, youth: 5 },
+      { year: 2023, month: 3, total: 10, youth: 5 },
+      { year: 2023, month: 4, total: 10, youth: 5 },
+      { year: 2023, month: 5, total: 10, youth: 5 },
+      { year: 2023, month: 6, total: 10, youth: 5 },
+      { year: 2023, month: 7, total: 10, youth: 5 },
+      { year: 2023, month: 8, total: 10, youth: 5 },
+      { year: 2023, month: 9, total: 10, youth: 5 },
+      { year: 2023, month: 10, total: 10, youth: 5 },
+      { year: 2023, month: 11, total: 10, youth: 5 },
+      { year: 2023, month: 12, total: 10, youth: 5 },
+      // 2024년 12개월
+      { year: 2024, month: 1, total: 12, youth: 6 },
+      { year: 2024, month: 2, total: 12, youth: 6 },
+      { year: 2024, month: 3, total: 12, youth: 6 },
+      { year: 2024, month: 4, total: 12, youth: 6 },
+      { year: 2024, month: 5, total: 12, youth: 6 },
+      { year: 2024, month: 6, total: 12, youth: 6 },
+      { year: 2024, month: 7, total: 12, youth: 6 },
+      { year: 2024, month: 8, total: 12, youth: 6 },
+      { year: 2024, month: 9, total: 12, youth: 6 },
+      { year: 2024, month: 10, total: 12, youth: 6 },
+      { year: 2024, month: 11, total: 12, youth: 6 },
+      { year: 2024, month: 12, total: 12, youth: 6 }
+    ]
   },
   {
     id: '2',
@@ -146,14 +175,232 @@ const MOCK_COMPANIES: Company[] = [
     isExcluded: false,
     isForeignCeo: false,
     createdAt: '2024-02-01',
-    ownerId: 'staff-1'
+    ownerId: 'staff-1',
+    monthlyData: [
+      // 2023년 12개월
+      { year: 2023, month: 1, total: 15, youth: 8 },
+      { year: 2023, month: 2, total: 15, youth: 8 },
+      { year: 2023, month: 3, total: 15, youth: 8 },
+      { year: 2023, month: 4, total: 15, youth: 8 },
+      { year: 2023, month: 5, total: 15, youth: 8 },
+      { year: 2023, month: 6, total: 15, youth: 8 },
+      { year: 2023, month: 7, total: 15, youth: 8 },
+      { year: 2023, month: 8, total: 15, youth: 8 },
+      { year: 2023, month: 9, total: 15, youth: 8 },
+      { year: 2023, month: 10, total: 15, youth: 8 },
+      { year: 2023, month: 11, total: 15, youth: 8 },
+      { year: 2023, month: 12, total: 15, youth: 8 },
+      // 2024년 12개월
+      { year: 2024, month: 1, total: 18, youth: 10 },
+      { year: 2024, month: 2, total: 18, youth: 10 },
+      { year: 2024, month: 3, total: 18, youth: 10 },
+      { year: 2024, month: 4, total: 18, youth: 10 },
+      { year: 2024, month: 5, total: 18, youth: 10 },
+      { year: 2024, month: 6, total: 18, youth: 10 },
+      { year: 2024, month: 7, total: 18, youth: 10 },
+      { year: 2024, month: 8, total: 18, youth: 10 },
+      { year: 2024, month: 9, total: 18, youth: 10 },
+      { year: 2024, month: 10, total: 18, youth: 10 },
+      { year: 2024, month: 11, total: 18, youth: 10 },
+      { year: 2024, month: 12, total: 18, youth: 10 }
+    ]
+  },
+  {
+    id: '3',
+    name: '(주)베스트제조',
+    businessNumber: '333-44-55555',
+    ceoName: '이제조',
+    industry: '제조업',
+    size: 'medium',
+    location: 'non_capital',
+    isExcluded: false,
+    isForeignCeo: false,
+    createdAt: '2023-11-10',
+    ownerId: 'staff-2',
+    monthlyData: [
+      // 2022년 12개월
+      { year: 2022, month: 1, total: 25, youth: 10 },
+      { year: 2022, month: 2, total: 25, youth: 10 },
+      { year: 2022, month: 3, total: 25, youth: 10 },
+      { year: 2022, month: 4, total: 25, youth: 10 },
+      { year: 2022, month: 5, total: 25, youth: 10 },
+      { year: 2022, month: 6, total: 25, youth: 10 },
+      { year: 2022, month: 7, total: 25, youth: 10 },
+      { year: 2022, month: 8, total: 25, youth: 10 },
+      { year: 2022, month: 9, total: 25, youth: 10 },
+      { year: 2022, month: 10, total: 25, youth: 10 },
+      { year: 2022, month: 11, total: 25, youth: 10 },
+      { year: 2022, month: 12, total: 25, youth: 10 },
+      // 2023년 12개월
+      { year: 2023, month: 1, total: 30, youth: 15 },
+      { year: 2023, month: 2, total: 30, youth: 15 },
+      { year: 2023, month: 3, total: 30, youth: 15 },
+      { year: 2023, month: 4, total: 30, youth: 15 },
+      { year: 2023, month: 5, total: 30, youth: 15 },
+      { year: 2023, month: 6, total: 30, youth: 15 },
+      { year: 2023, month: 7, total: 30, youth: 15 },
+      { year: 2023, month: 8, total: 30, youth: 15 },
+      { year: 2023, month: 9, total: 30, youth: 15 },
+      { year: 2023, month: 10, total: 30, youth: 15 },
+      { year: 2023, month: 11, total: 30, youth: 15 },
+      { year: 2023, month: 12, total: 30, youth: 15 },
+      // 2024년 12개월
+      { year: 2024, month: 1, total: 32, youth: 16 },
+      { year: 2024, month: 2, total: 32, youth: 16 },
+      { year: 2024, month: 3, total: 32, youth: 16 },
+      { year: 2024, month: 4, total: 32, youth: 16 },
+      { year: 2024, month: 5, total: 32, youth: 16 },
+      { year: 2024, month: 6, total: 32, youth: 16 },
+      { year: 2024, month: 7, total: 32, youth: 16 },
+      { year: 2024, month: 8, total: 32, youth: 16 },
+      { year: 2024, month: 9, total: 32, youth: 16 },
+      { year: 2024, month: 10, total: 32, youth: 16 },
+      { year: 2024, month: 11, total: 32, youth: 16 },
+      { year: 2024, month: 12, total: 32, youth: 16 }
+    ]
+  },
+  {
+    id: '4',
+    name: '(주)골든푸드',
+    businessNumber: '444-55-66666',
+    ceoName: '최요식',
+    industry: '음식점업',
+    size: 'small',
+    location: 'capital',
+    isExcluded: true,
+    isForeignCeo: false,
+    createdAt: '2024-03-05',
+    ownerId: 'staff-1',
+    monthlyData: [
+      // 2023년 12개월
+      { year: 2023, month: 1, total: 8, youth: 4 },
+      { year: 2023, month: 2, total: 8, youth: 4 },
+      { year: 2023, month: 3, total: 8, youth: 4 },
+      { year: 2023, month: 4, total: 8, youth: 4 },
+      { year: 2023, month: 5, total: 8, youth: 4 },
+      { year: 2023, month: 6, total: 8, youth: 4 },
+      { year: 2023, month: 7, total: 8, youth: 4 },
+      { year: 2023, month: 8, total: 8, youth: 4 },
+      { year: 2023, month: 9, total: 8, youth: 4 },
+      { year: 2023, month: 10, total: 8, youth: 4 },
+      { year: 2023, month: 11, total: 8, youth: 4 },
+      { year: 2023, month: 12, total: 8, youth: 4 },
+      // 2024년 12개월
+      { year: 2024, month: 1, total: 8, youth: 4 },
+      { year: 2024, month: 2, total: 8, youth: 4 },
+      { year: 2024, month: 3, total: 8, youth: 4 },
+      { year: 2024, month: 4, total: 8, youth: 4 },
+      { year: 2024, month: 5, total: 8, youth: 4 },
+      { year: 2024, month: 6, total: 8, youth: 4 },
+      { year: 2024, month: 7, total: 8, youth: 4 },
+      { year: 2024, month: 8, total: 8, youth: 4 },
+      { year: 2024, month: 9, total: 8, youth: 4 },
+      { year: 2024, month: 10, total: 8, youth: 4 },
+      { year: 2024, month: 11, total: 8, youth: 4 },
+      { year: 2024, month: 12, total: 8, youth: 4 }
+    ]
+  },
+  {
+    id: '5',
+    name: '(주)그린에너지',
+    businessNumber: '555-66-77777',
+    ceoName: '강환경',
+    industry: '신재생에너지',
+    size: 'small',
+    location: 'non_capital',
+    isExcluded: false,
+    isForeignCeo: false,
+    createdAt: '2023-08-20',
+    ownerId: 'staff-2',
+    monthlyData: [
+      // 2022년 12개월
+      { year: 2022, month: 1, total: 20, youth: 12 },
+      { year: 2022, month: 2, total: 20, youth: 12 },
+      { year: 2022, month: 3, total: 20, youth: 12 },
+      { year: 2022, month: 4, total: 20, youth: 12 },
+      { year: 2022, month: 5, total: 20, youth: 12 },
+      { year: 2022, month: 6, total: 20, youth: 12 },
+      { year: 2022, month: 7, total: 20, youth: 12 },
+      { year: 2022, month: 8, total: 20, youth: 12 },
+      { year: 2022, month: 9, total: 20, youth: 12 },
+      { year: 2022, month: 10, total: 20, youth: 12 },
+      { year: 2022, month: 11, total: 20, youth: 12 },
+      { year: 2022, month: 12, total: 20, youth: 12 },
+      // 2023년 12개월
+      { year: 2023, month: 1, total: 28, youth: 18 },
+      { year: 2023, month: 2, total: 28, youth: 18 },
+      { year: 2023, month: 3, total: 28, youth: 18 },
+      { year: 2023, month: 4, total: 28, youth: 18 },
+      { year: 2023, month: 5, total: 28, youth: 18 },
+      { year: 2023, month: 6, total: 28, youth: 18 },
+      { year: 2023, month: 7, total: 28, youth: 18 },
+      { year: 2023, month: 8, total: 28, youth: 18 },
+      { year: 2023, month: 9, total: 28, youth: 18 },
+      { year: 2023, month: 10, total: 28, youth: 18 },
+      { year: 2023, month: 11, total: 28, youth: 18 },
+      { year: 2023, month: 12, total: 28, youth: 18 },
+      // 2024년 12개월
+      { year: 2024, month: 1, total: 30, youth: 20 },
+      { year: 2024, month: 2, total: 30, youth: 20 },
+      { year: 2024, month: 3, total: 30, youth: 20 },
+      { year: 2024, month: 4, total: 30, youth: 20 },
+      { year: 2024, month: 5, total: 30, youth: 20 },
+      { year: 2024, month: 6, total: 30, youth: 20 },
+      { year: 2024, month: 7, total: 30, youth: 20 },
+      { year: 2024, month: 8, total: 30, youth: 20 },
+      { year: 2024, month: 9, total: 30, youth: 20 },
+      { year: 2024, month: 10, total: 30, youth: 20 },
+      { year: 2024, month: 11, total: 30, youth: 20 },
+      { year: 2024, month: 12, total: 30, youth: 20 }
+    ]
+  },
+  {
+    id: '6',
+    name: '(주)스마트솔루션',
+    businessNumber: '666-77-88888',
+    ceoName: '정기술',
+    industry: 'IT서비스',
+    size: 'small',
+    location: 'capital',
+    isExcluded: false,
+    isForeignCeo: false,
+    createdAt: '2023-05-15',
+    ownerId: 'staff-1',
+    monthlyData: [
+      // 2022년 12개월
+      { year: 2022, month: 1, total: 18, youth: 10 },
+      { year: 2022, month: 2, total: 18, youth: 10 },
+      { year: 2022, month: 3, total: 18, youth: 10 },
+      { year: 2022, month: 4, total: 18, youth: 10 },
+      { year: 2022, month: 5, total: 18, youth: 10 },
+      { year: 2022, month: 6, total: 18, youth: 10 },
+      { year: 2022, month: 7, total: 18, youth: 10 },
+      { year: 2022, month: 8, total: 18, youth: 10 },
+      { year: 2022, month: 9, total: 18, youth: 10 },
+      { year: 2022, month: 10, total: 18, youth: 10 },
+      { year: 2022, month: 11, total: 18, youth: 10 },
+      { year: 2022, month: 12, total: 18, youth: 10 },
+      // 2023년 12개월
+      { year: 2023, month: 1, total: 25, youth: 15 },
+      { year: 2023, month: 2, total: 25, youth: 15 },
+      { year: 2023, month: 3, total: 25, youth: 15 },
+      { year: 2023, month: 4, total: 25, youth: 15 },
+      { year: 2023, month: 5, total: 25, youth: 15 },
+      { year: 2023, month: 6, total: 25, youth: 15 },
+      { year: 2023, month: 7, total: 25, youth: 15 },
+      { year: 2023, month: 8, total: 25, youth: 15 },
+      { year: 2023, month: 9, total: 25, youth: 15 },
+      { year: 2023, month: 10, total: 25, youth: 15 },
+      { year: 2023, month: 11, total: 25, youth: 15 },
+      { year: 2023, month: 12, total: 25, youth: 15 }
+    ]
   }
 ];
 
 // --- Components ---
 
-const Card = ({ children, className = "" }: { children?: React.ReactNode, className?: string }) => (
-  <div className={`bg-white rounded-xl border border-slate-200 shadow-sm ${className}`}>
+const Card = ({ children, className = "", onClick }: { children?: React.ReactNode, className?: string, onClick?: () => void }) => (
+  <div className={`bg-white rounded-xl border border-slate-200 shadow-sm ${className}`} onClick={onClick}>
     {children}
   </div>
 );
@@ -341,14 +588,6 @@ const LoginScreen = ({ onLogin, onConnectCloud }: { onLogin: (user: User) => voi
           </form>
 
           <div className="mt-6 pt-6 border-t border-slate-100">
-             <Button variant="outline" className="w-full text-xs mb-4" onClick={onConnectCloud}>
-               {isFirebaseConnected ? (
-                 <><Cloud size={14} className="text-emerald-500" /> Google Cloud 연결됨</>
-               ) : (
-                 <><Cloud size={14} /> Google Cloud DB 연결 (옵션)</>
-               )}
-             </Button>
-            
             <div className="text-xs text-slate-500 text-center mb-4">데모 계정 정보 (클릭하여 복사)</div>
             <div className="grid grid-cols-2 gap-3">
               <button 
@@ -375,19 +614,128 @@ const LoginScreen = ({ onLogin, onConnectCloud }: { onLogin: (user: User) => voi
 
 // 1. Dashboard
 const Dashboard = ({ user, companies, onNavigate, refresh }: { user: User, companies: Company[], onNavigate: (page: string, id?: string) => void, refresh: () => void }) => {
+  const [selectedFilter, setSelectedFilter] = useState<'all' | 'eligible' | 'correction' | 'management'>('all');
+
   const visibleCompanies = useMemo(() => {
     if (user.role === 'admin') return companies;
     return companies.filter(c => c.ownerId === user.id);
   }, [user, companies]);
 
+  // 경정청구 대상: 과거(2022년 또는 2023년) 데이터가 있는 회사 (과거에 공제를 받았을 가능성)
+  const correctionTargetCompanies = useMemo(() => {
+    return visibleCompanies.filter(c => {
+      if (c.isExcluded) return false;
+      const hasPastData = c.monthlyData?.some(m => m.year <= 2023);
+      return hasPastData;
+    });
+  }, [visibleCompanies]);
+
+  // 사후관리 중: 2023년에 증가가 있었던 회사 (현재 사후관리 중)
+  const managementCompanies = useMemo(() => {
+    return visibleCompanies.filter(c => {
+      if (c.isExcluded) return false;
+      const data2022 = c.monthlyData?.find(m => m.year === 2022 && m.month === 12);
+      const data2023 = c.monthlyData?.find(m => m.year === 2023 && m.month === 12);
+      if (!data2022 || !data2023) return false;
+      return data2023.total > data2022.total;
+    });
+  }, [visibleCompanies]);
+
   const stats = useMemo(() => {
     return {
       total: visibleCompanies.length,
       eligible: visibleCompanies.filter(c => !c.isExcluded).length,
-      excluded: visibleCompanies.filter(c => c.isExcluded).length,
-      reviewNeeded: visibleCompanies.filter(c => c.size === 'small').length,
+      correction: correctionTargetCompanies.length,
+      management: managementCompanies.length,
     };
-  }, [visibleCompanies]);
+  }, [visibleCompanies, correctionTargetCompanies, managementCompanies]);
+
+  const filteredCompanies = useMemo(() => {
+    if (selectedFilter === 'all') return visibleCompanies;
+    if (selectedFilter === 'eligible') return visibleCompanies.filter(c => !c.isExcluded);
+    if (selectedFilter === 'correction') return correctionTargetCompanies;
+    if (selectedFilter === 'management') return managementCompanies;
+    return visibleCompanies;
+  }, [visibleCompanies, selectedFilter, correctionTargetCompanies, managementCompanies]);
+
+  // 알림 생성 로직
+  const notifications = useMemo(() => {
+    const alerts: Array<{type: string, icon: any, color: string, company: string, message: string}> = [];
+    const currentYear = new Date().getFullYear();
+
+    visibleCompanies.forEach(company => {
+      if (company.isExcluded) return;
+
+      // 1. 데이터 미입력 알림
+      if (!company.monthlyData || company.monthlyData.length === 0) {
+        alerts.push({
+          type: 'warning',
+          icon: AlertCircle,
+          color: 'amber',
+          company: company.name,
+          message: '월별 인원 데이터를 입력해주세요.'
+        });
+        return;
+      }
+
+      // 2. 현재 연도 데이터 누락 확인
+      const currentYearData = company.monthlyData.filter(d => d.year === currentYear);
+      if (currentYearData.length === 0) {
+        alerts.push({
+          type: 'info',
+          icon: Calendar,
+          color: 'blue',
+          company: company.name,
+          message: `${currentYear}년 데이터를 입력하여 세액공제를 예측해보세요.`
+        });
+      }
+
+      // 3. 전년 대비 인원 감소 알림
+      const lastYear = currentYear - 1;
+      const lastYearAvg = company.monthlyData.filter(d => d.year === lastYear).reduce((sum, d) => sum + d.total, 0) / 12;
+      const thisYearAvg = company.monthlyData.filter(d => d.year === currentYear).reduce((sum, d) => sum + d.total, 0) / 12;
+
+      if (thisYearAvg > 0 && lastYearAvg > 0 && thisYearAvg < lastYearAvg * 0.9) {
+        alerts.push({
+          type: 'warning',
+          icon: TrendingDown,
+          color: 'red',
+          company: company.name,
+          message: `전년 대비 인원이 ${Math.round((1 - thisYearAvg / lastYearAvg) * 100)}% 감소했습니다. 공제액 감소 예상.`
+        });
+      }
+
+      // 4. 인원 증가 시 세액공제 증가 알림
+      if (thisYearAvg > lastYearAvg) {
+        const increase = thisYearAvg - lastYearAvg;
+        const rates = CREDIT_RATES[company.size][company.location];
+        const estimatedCredit = Math.round(increase * rates.general / 10000) * 10000;
+
+        if (estimatedCredit > 5000000) {
+          alerts.push({
+            type: 'success',
+            icon: TrendingUp,
+            color: 'emerald',
+            company: company.name,
+            message: `전년 대비 ${increase.toFixed(1)}명 증가. 약 ${formatCurrency(estimatedCredit)} 추가 공제 예상!`
+          });
+        }
+      }
+
+      // 5. 경정청구 대상 알림
+      if (correctionTargetCompanies.includes(company)) {
+        alerts.push({
+          type: 'correction',
+          icon: FileText,
+          color: 'green',
+          company: company.name,
+          message: '2021~2023년 경정청구 대상입니다. 놓친 세액공제를 환급받으세요.'
+        });
+      }
+    });
+
+    return alerts.slice(0, 5); // 최대 5개만 표시
+  }, [visibleCompanies, correctionTargetCompanies]);
 
   return (
     <div className="space-y-6">
@@ -412,27 +760,56 @@ const Dashboard = ({ user, companies, onNavigate, refresh }: { user: User, compa
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card className="p-5">
+        <Card
+          className={`p-5 cursor-pointer transition-all hover:shadow-md ${selectedFilter === 'all' ? 'ring-2 ring-slate-900 bg-slate-50' : ''}`}
+          onClick={() => setSelectedFilter('all')}
+        >
           <div className="text-slate-500 text-sm font-medium">관리 대상 회사</div>
           <div className="text-3xl font-bold text-slate-900 mt-2">{stats.total}</div>
         </Card>
-        <Card className="p-5">
+        <Card
+          className={`p-5 cursor-pointer transition-all hover:shadow-md ${selectedFilter === 'eligible' ? 'ring-2 ring-blue-600 bg-blue-50' : ''}`}
+          onClick={() => setSelectedFilter('eligible')}
+        >
           <div className="text-slate-500 text-sm font-medium">공제 가능 (예상)</div>
           <div className="text-3xl font-bold text-blue-600 mt-2">{stats.eligible}</div>
         </Card>
-        <Card className="p-5">
+        <Card
+          className={`p-5 cursor-pointer transition-all hover:shadow-md ${selectedFilter === 'correction' ? 'ring-2 ring-emerald-600 bg-emerald-50' : ''}`}
+          onClick={() => setSelectedFilter('correction')}
+        >
           <div className="text-slate-500 text-sm font-medium">경정청구 대상</div>
-          <div className="text-3xl font-bold text-emerald-600 mt-2">2</div>
+          <div className="text-3xl font-bold text-emerald-600 mt-2">{stats.correction}</div>
         </Card>
-        <Card className="p-5">
+        <Card
+          className={`p-5 cursor-pointer transition-all hover:shadow-md ${selectedFilter === 'management' ? 'ring-2 ring-amber-600 bg-amber-50' : ''}`}
+          onClick={() => setSelectedFilter('management')}
+        >
           <div className="text-slate-500 text-sm font-medium">사후관리 중</div>
-          <div className="text-3xl font-bold text-amber-600 mt-2">1</div>
+          <div className="text-3xl font-bold text-amber-600 mt-2">{stats.management}</div>
         </Card>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-4">
-          <h2 className="text-lg font-semibold text-slate-800">거래처 목록</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-slate-800">
+              거래처 목록
+              {selectedFilter !== 'all' && (
+                <span className="ml-2 text-sm font-normal text-slate-500">
+                  ({filteredCompanies.length}개 표시 중)
+                </span>
+              )}
+            </h2>
+            {selectedFilter !== 'all' && (
+              <button
+                onClick={() => setSelectedFilter('all')}
+                className="text-xs text-blue-600 hover:text-blue-700 font-medium"
+              >
+                전체 보기
+              </button>
+            )}
+          </div>
           <Card className="overflow-hidden">
             <table className="w-full text-sm text-left">
               <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
@@ -445,14 +822,14 @@ const Dashboard = ({ user, companies, onNavigate, refresh }: { user: User, compa
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {visibleCompanies.length === 0 ? (
+                {filteredCompanies.length === 0 ? (
                   <tr>
                     <td colSpan={user.role === 'admin' ? 5 : 4} className="px-5 py-10 text-center text-slate-500">
-                      등록된 회사가 없습니다.
+                      {selectedFilter === 'all' ? '등록된 회사가 없습니다.' : '필터 조건에 해당하는 회사가 없습니다.'}
                     </td>
                   </tr>
                 ) : (
-                  visibleCompanies.map(company => (
+                  filteredCompanies.map(company => (
                     <tr key={company.id} className="hover:bg-slate-50 transition-colors">
                       <td className="px-5 py-3">
                         <div className="font-medium text-slate-900">{company.name}</div>
@@ -494,21 +871,31 @@ const Dashboard = ({ user, companies, onNavigate, refresh }: { user: User, compa
         <div className="space-y-4">
           <h2 className="text-lg font-semibold text-slate-800">알림 센터</h2>
           <Card className="p-0 divide-y divide-slate-100">
-            {visibleCompanies.some(c => c.name.includes('타우코드')) && (
-              <div className="p-4 flex gap-3 items-start hover:bg-slate-50 cursor-pointer">
-                <div className="bg-blue-100 text-blue-600 p-2 rounded-lg shrink-0">
-                  <TrendingUp size={18} />
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-slate-900">(주)타우코드</p>
-                  <p className="text-xs text-slate-500 mt-1">인원 1명 추가 채용 시 약 1,550만원 추가 공제 가능합니다.</p>
-                </div>
-              </div>
-            )}
-            
-            {visibleCompanies.length > 0 && (
+            {notifications.length > 0 ? (
+              notifications.map((notif, idx) => {
+                const Icon = notif.icon;
+                const colorClasses = {
+                  blue: 'bg-blue-100 text-blue-600',
+                  emerald: 'bg-emerald-100 text-emerald-600',
+                  amber: 'bg-amber-100 text-amber-600',
+                  red: 'bg-red-100 text-red-600',
+                  green: 'bg-green-100 text-green-600',
+                };
+                return (
+                  <div key={idx} className="p-4 flex gap-3 items-start hover:bg-slate-50 cursor-pointer transition-colors">
+                    <div className={`${colorClasses[notif.color as keyof typeof colorClasses]} p-2 rounded-lg shrink-0`}>
+                      <Icon size={18} />
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-slate-900">{notif.company}</p>
+                      <p className="text-xs text-slate-500 mt-1">{notif.message}</p>
+                    </div>
+                  </div>
+                );
+              })
+            ) : (
               <div className="p-4 text-center">
-                 <p className="text-xs text-slate-400">모든 알림을 확인했습니다.</p>
+                <p className="text-xs text-slate-400">모든 알림을 확인했습니다.</p>
               </div>
             )}
           </Card>
@@ -560,22 +947,48 @@ const EligibilityCheck = ({ onComplete }: { onComplete: (eligible: boolean) => v
 };
 
 // 3. Company Detail & Logic (Updated for Async DB)
-const CompanyDetail = ({ company, onBack, onUpdateData }: { company: Company, onBack: () => void, onUpdateData: (id: string, data: MonthlyCount[]) => Promise<void> }) => {
-  const [activeTab, setActiveTab] = useState<'input' | 'analysis' | 'report'>('input');
-  const [selectedYear, setSelectedYear] = useState<number>(2024);
-  const years = [2021, 2022, 2023, 2024];
+const CompanyDetail = ({ company, onBack, onUpdateData, onUpdateCompany }: { company: Company, onBack: () => void, onUpdateData: (id: string, data: MonthlyCount[]) => Promise<void>, onUpdateCompany: (updated: Company) => Promise<void> }) => {
+  const [activeTab, setActiveTab] = useState<'info' | 'input' | 'analysis' | 'report'>('input');
+  const [editMode, setEditMode] = useState(false);
+  const [editForm, setEditForm] = useState<Company>(company);
+
+  // 현재 연도 기준으로 동적 연도 목록 생성 (과거 5년 ~ 현재 연도)
+  const currentYear = new Date().getFullYear();
+  const years = Array.from({ length: 6 }, (_, i) => currentYear - 5 + i);
+  const [selectedYear, setSelectedYear] = useState<number>(currentYear);
+
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   
   // Initialize with DB data or default
   const [monthlyData, setMonthlyData] = useState<MonthlyCount[]>(() => {
-    if (company.monthlyData && company.monthlyData.length > 0) return company.monthlyData;
-    
-    // Default Mock Generation if empty
+    const now = new Date().getFullYear();
+    const startYear = now - 5;
+
+    if (company.monthlyData && company.monthlyData.length > 0) {
+      // 기존 데이터가 있으면 필요한 연도만 추가
+      const existingYears = new Set(company.monthlyData.map(d => d.year));
+      const data = [...company.monthlyData];
+
+      // startYear부터 현재 연도까지 없는 연도 추가
+      Array.from({ length: 6 }, (_, i) => startYear + i).forEach(year => {
+        if (!existingYears.has(year)) {
+          const baseTotal = 15 + (year - startYear) * 2;
+          const baseYouth = 5 + (year - startYear);
+          for (let m = 1; m <= 12; m++) {
+            data.push({ year, month: m, total: baseTotal, youth: baseYouth });
+          }
+        }
+      });
+
+      return data;
+    }
+
+    // 기존 데이터가 없으면 새로 생성
     const data: MonthlyCount[] = [];
-    [2020, 2021, 2022, 2023, 2024].forEach(year => {
-      const baseTotal = 15 + (year - 2020) * 2; 
-      const baseYouth = 5 + (year - 2020);
+    Array.from({ length: 6 }, (_, i) => startYear + i).forEach(year => {
+      const baseTotal = 15 + (year - startYear) * 2;
+      const baseYouth = 5 + (year - startYear);
       for (let m = 1; m <= 12; m++) {
         data.push({ year, month: m, total: baseTotal, youth: baseYouth });
       }
@@ -693,13 +1106,168 @@ const CompanyDetail = ({ company, onBack, onUpdateData }: { company: Company, on
           <p className="text-slate-500 text-sm">{company.businessNumber} | {company.ceoName} | {company.size === 'small' ? '중소기업' : '중견/대기업'}</p>
         </div>
         <div className="ml-auto flex gap-2">
-          {['input', 'analysis', 'report'].map((tab) => (
+          {['input', 'analysis', 'report', 'info'].map((tab) => (
             <button key={tab} onClick={() => setActiveTab(tab as any)} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${activeTab === tab ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'}`}>
-              {tab === 'input' && '데이터 입력'} {tab === 'analysis' && '세액공제 분석'} {tab === 'report' && '보고서/서류'}
+              {tab === 'input' && '데이터 입력'} {tab === 'analysis' && '세액공제 분석'} {tab === 'report' && '보고서/서류'} {tab === 'info' && '회사 정보'}
             </button>
           ))}
         </div>
       </div>
+
+      {activeTab === 'info' && (
+        <Card className="p-6">
+          <div className="flex justify-between items-center mb-6">
+            <h2 className="text-xl font-bold text-slate-900">회사 기본 정보</h2>
+            {!editMode && (
+              <Button onClick={() => { setEditMode(true); setEditForm(company); }}>
+                수정
+              </Button>
+            )}
+          </div>
+
+          {editMode ? (
+            <form onSubmit={async (e) => {
+              e.preventDefault();
+              setIsSaving(true);
+              try {
+                await onUpdateCompany(editForm);
+                setEditMode(false);
+                alert('회사 정보가 수정되었습니다.');
+              } catch (err) {
+                alert('수정 실패: ' + (err as Error).message);
+              } finally {
+                setIsSaving(false);
+              }
+            }} className="space-y-6">
+              <div className="space-y-4">
+                <h3 className="font-bold text-slate-800 border-b pb-2">기본 정보</h3>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">상호 (법인명)</label>
+                    <input required className="w-full border rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none" value={editForm.name} onChange={e => setEditForm({...editForm, name: e.target.value})} />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">사업자등록번호</label>
+                    <input required className="w-full border rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none" value={editForm.businessNumber} onChange={e => setEditForm({...editForm, businessNumber: e.target.value})} />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">대표자 성명</label>
+                    <input required className="w-full border rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none" value={editForm.ceoName} onChange={e => setEditForm({...editForm, ceoName: e.target.value})} />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">업종</label>
+                    <input className="w-full border rounded-lg p-2 focus:ring-2 focus:ring-blue-500 outline-none" value={editForm.industry} onChange={e => setEditForm({...editForm, industry: e.target.value})} />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                <h3 className="font-bold text-slate-800 border-b pb-2">세액공제 판단 정보</h3>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">기업 규모</label>
+                    <select className="w-full border rounded-lg p-2 bg-white" value={editForm.size} onChange={e => setEditForm({...editForm, size: e.target.value as CompanySize})}>
+                      <option value="small">중소기업</option>
+                      <option value="medium">중견기업</option>
+                      <option value="large">대기업</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">사업장 소재지</label>
+                    <select className="w-full border rounded-lg p-2 bg-white" value={editForm.location} onChange={e => setEditForm({...editForm, location: e.target.value as LocationType})}>
+                      <option value="capital">수도권 (서울/인천/경기)</option>
+                      <option value="non_capital">비수도권 (지방)</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="space-y-3 pt-2">
+                  <label className="flex items-center gap-3 p-3 border rounded-lg hover:bg-slate-50 cursor-pointer">
+                    <input type="checkbox" className="w-5 h-5 text-blue-600 rounded" checked={editForm.isExcluded} onChange={e => setEditForm({...editForm, isExcluded: e.target.checked})} />
+                    <div>
+                      <div className="text-sm font-medium text-slate-900">소비성서비스업 해당</div>
+                      <div className="text-xs text-slate-500">호텔업, 여관업, 주점업, 오락·유흥업 등</div>
+                    </div>
+                  </label>
+                  <label className="flex items-center gap-3 p-3 border rounded-lg hover:bg-slate-50 cursor-pointer">
+                    <input type="checkbox" className="w-5 h-5 text-blue-600 rounded" checked={editForm.isForeignCeo} onChange={e => setEditForm({...editForm, isForeignCeo: e.target.checked})} />
+                    <div>
+                      <div className="text-sm font-medium text-slate-900">대표자가 외국인임</div>
+                      <div className="text-xs text-slate-500">외국인 투자기업 등 (공제 요건 확인 필요)</div>
+                    </div>
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex gap-3 pt-4 border-t">
+                <Button variant="outline" className="flex-1" type="button" onClick={() => { setEditMode(false); setEditForm(company); }}>취소</Button>
+                <Button type="submit" className="flex-1" disabled={isSaving}>{isSaving ? '저장 중...' : '저장'}</Button>
+              </div>
+            </form>
+          ) : (
+            <div className="space-y-6">
+              <div className="space-y-4">
+                <h3 className="font-bold text-slate-800 border-b pb-2">기본 정보</h3>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <div className="text-sm text-slate-500 mb-1">상호 (법인명)</div>
+                    <div className="text-base font-medium text-slate-900">{company.name}</div>
+                  </div>
+                  <div>
+                    <div className="text-sm text-slate-500 mb-1">사업자등록번호</div>
+                    <div className="text-base font-medium text-slate-900">{company.businessNumber}</div>
+                  </div>
+                  <div>
+                    <div className="text-sm text-slate-500 mb-1">대표자 성명</div>
+                    <div className="text-base font-medium text-slate-900">{company.ceoName}</div>
+                  </div>
+                  <div>
+                    <div className="text-sm text-slate-500 mb-1">업종</div>
+                    <div className="text-base font-medium text-slate-900">{company.industry}</div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                <h3 className="font-bold text-slate-800 border-b pb-2">세액공제 판단 정보</h3>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <div className="text-sm text-slate-500 mb-1">기업 규모</div>
+                    <div className="text-base font-medium text-slate-900">
+                      {company.size === 'small' ? '중소기업' : company.size === 'medium' ? '중견기업' : '대기업'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-sm text-slate-500 mb-1">사업장 소재지</div>
+                    <div className="text-base font-medium text-slate-900">
+                      {company.location === 'capital' ? '수도권 (서울/인천/경기)' : '비수도권 (지방)'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-sm text-slate-500 mb-1">소비성서비스업 여부</div>
+                    <div className="text-base font-medium text-slate-900">
+                      {company.isExcluded ? (
+                        <Badge variant="danger">해당</Badge>
+                      ) : (
+                        <Badge variant="success">미해당</Badge>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-sm text-slate-500 mb-1">대표자 국적</div>
+                    <div className="text-base font-medium text-slate-900">
+                      {company.isForeignCeo ? (
+                        <Badge variant="warning">외국인</Badge>
+                      ) : (
+                        <Badge variant="neutral">내국인</Badge>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
 
       {activeTab === 'input' && (
         <div className="space-y-6">
@@ -806,7 +1374,268 @@ const CompanyDetail = ({ company, onBack, onUpdateData }: { company: Company, on
   );
 };
 
-// 4. Register Company Form
+// 4. User Management (Admin only)
+const UserManagement = ({ currentUser, users, onUpdateUsers }: { currentUser: User, users: User[], onUpdateUsers: (users: User[]) => void }) => {
+  const [showForm, setShowForm] = useState(false);
+  const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [formData, setFormData] = useState({ name: '', email: '', password: '123456', role: 'staff' as 'admin' | 'staff' });
+
+  if (currentUser.role !== 'admin') {
+    return (
+      <div className="p-8 text-center">
+        <h2 className="text-xl font-bold text-red-600">접근 권한 없음</h2>
+        <p className="mt-2 text-slate-600">관리자만 접근 가능합니다</p>
+      </div>
+    );
+  }
+
+  const handleCreateUser = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formData.name || !formData.email) {
+      alert('이름과 이메일을 입력해주세요');
+      return;
+    }
+    if (formData.password.length !== 6) {
+      alert('비밀번호는 6자리여야 합니다');
+      return;
+    }
+    const newUser: User = {
+      id: `user-${Date.now()}`,
+      ...formData
+    };
+    onUpdateUsers([...users, newUser]);
+    setFormData({ name: '', email: '', password: '123456', role: 'staff' });
+    setShowForm(false);
+  };
+
+  const handleEditUser = (user: User) => {
+    setEditingUser(user);
+    setFormData({ name: user.name, email: user.email, password: '123456', role: user.role });
+  };
+
+  const handleUpdateUser = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+
+    if (!formData.name || !formData.email) {
+      alert('이름과 이메일을 입력해주세요');
+      return;
+    }
+    if (formData.password.length !== 6) {
+      alert('비밀번호는 6자리여야 합니다');
+      return;
+    }
+
+    const updatedUsers = users.map(u =>
+      u.id === editingUser.id
+        ? { ...u, name: formData.name, email: formData.email, password: formData.password, role: formData.role }
+        : u
+    );
+    onUpdateUsers(updatedUsers);
+    setEditingUser(null);
+    setFormData({ name: '', email: '', password: '123456', role: 'staff' });
+  };
+
+  const handleDeleteUser = (userId: string) => {
+    if (userId === currentUser.id) {
+      alert('자기 자신은 삭제할 수 없습니다');
+      return;
+    }
+    if (!confirm('정말로 이 사용자를 삭제하시겠습니까?')) {
+      return;
+    }
+    onUpdateUsers(users.filter(u => u.id !== userId));
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex justify-between items-center">
+        <h1 className="text-2xl font-bold text-slate-900">사용자 관리</h1>
+        <Button onClick={() => setShowForm(!showForm)}>
+          {showForm ? '취소' : '신규 사용자 추가'}
+        </Button>
+      </div>
+
+      {showForm && (
+        <Card className="p-6">
+          <h3 className="text-lg font-bold text-slate-900 mb-4">신규 사용자 추가</h3>
+          <form onSubmit={handleCreateUser} className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">이름</label>
+                <input
+                  type="text"
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">이메일</label>
+                <input
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">비밀번호 (6자리)</label>
+                <input
+                  type="password"
+                  value={formData.password}
+                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  maxLength={6}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">역할</label>
+                <select
+                  value={formData.role}
+                  onChange={(e) => setFormData({ ...formData, role: e.target.value as 'admin' | 'staff' })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
+                >
+                  <option value="staff">담당자</option>
+                  <option value="admin">관리자</option>
+                </select>
+              </div>
+            </div>
+            <Button type="submit">생성</Button>
+          </form>
+        </Card>
+      )}
+
+      {editingUser && (
+        <Card className="p-6 border-2 border-blue-500">
+          <div className="flex justify-between items-center mb-4">
+            <h3 className="text-lg font-bold text-slate-900">사용자 수정: {editingUser.name}</h3>
+            <button
+              onClick={() => {
+                setEditingUser(null);
+                setFormData({ name: '', email: '', password: '123456', role: 'staff' });
+              }}
+              className="text-slate-400 hover:text-slate-600"
+            >
+              ✕
+            </button>
+          </div>
+          <form onSubmit={handleUpdateUser} className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">이름</label>
+                <input
+                  type="text"
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">이메일</label>
+                <input
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">비밀번호 (6자리)</label>
+                <input
+                  type="password"
+                  value={formData.password}
+                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  maxLength={6}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">역할</label>
+                <select
+                  value={formData.role}
+                  onChange={(e) => setFormData({ ...formData, role: e.target.value as 'admin' | 'staff' })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
+                >
+                  <option value="staff">담당자</option>
+                  <option value="admin">관리자</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Button type="submit">저장</Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setEditingUser(null);
+                  setFormData({ name: '', email: '', password: '123456', role: 'staff' });
+                }}
+              >
+                취소
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
+
+      <Card className="overflow-hidden">
+        <table className="w-full">
+          <thead className="bg-slate-50 border-b border-slate-200">
+            <tr>
+              <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">이름</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">이메일</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">역할</th>
+              <th className="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">작업</th>
+            </tr>
+          </thead>
+          <tbody className="bg-white divide-y divide-slate-200">
+            {users.map(user => (
+              <tr key={user.id}>
+                <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-slate-900">{user.name}</td>
+                <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600">{user.email}</td>
+                <td className="px-6 py-4 whitespace-nowrap text-sm">
+                  {user.role === 'admin' ? (
+                    <Badge variant="indigo">관리자</Badge>
+                  ) : (
+                    <Badge variant="neutral">담당자</Badge>
+                  )}
+                </td>
+                <td className="px-6 py-4 whitespace-nowrap text-right text-sm space-x-2">
+                  <button
+                    onClick={() => handleEditUser(user)}
+                    className="px-3 py-1 rounded text-sm font-medium bg-blue-50 text-blue-600 hover:bg-blue-100"
+                  >
+                    수정
+                  </button>
+                  <button
+                    onClick={() => handleDeleteUser(user.id)}
+                    disabled={user.id === currentUser.id}
+                    className={`px-3 py-1 rounded text-sm font-medium ${
+                      user.id === currentUser.id
+                        ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                        : 'bg-red-50 text-red-600 hover:bg-red-100'
+                    }`}
+                  >
+                    삭제
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+    </div>
+  );
+};
+
+// 5. Register Company Form
 const RegisterCompany = ({ user, onSave, onCancel }: { user: User, onSave: (c: Company) => Promise<void>, onCancel: () => void }) => {
   const [form, setForm] = useState<Partial<Company>>({ size: 'small', location: 'capital', isExcluded: false, isForeignCeo: false });
   const [loading, setLoading] = useState(false);
@@ -860,9 +1689,10 @@ const RegisterCompany = ({ user, onSave, onCancel }: { user: User, onSave: (c: C
 
 const App = () => {
   const [user, setUser] = useState<User | null>(null);
-  const [view, setView] = useState<'dashboard' | 'register' | 'detail' | 'check'>('dashboard');
+  const [view, setView] = useState<'dashboard' | 'register' | 'detail' | 'check' | 'users'>('dashboard');
   const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(null);
   const [companies, setCompanies] = useState<Company[]>(MOCK_COMPANIES);
+  const [users, setUsers] = useState<User[]>(MOCK_USERS);
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
   const [isLoadingDB, setIsLoadingDB] = useState(false);
 
@@ -915,6 +1745,16 @@ const App = () => {
     }
   };
 
+  const handleUpdateCompany = async (updated: Company) => {
+    if (isFirebaseConnected) {
+       const companyRef = doc(db, 'companies', updated.id);
+       await updateDoc(companyRef, updated);
+       await fetchCompanies();
+    } else {
+       setCompanies(prev => prev.map(c => c.id === updated.id ? updated : c));
+    }
+  };
+
   const handleLogin = (loggedInUser: User) => {
     setUser(loggedInUser);
     setView('dashboard');
@@ -951,27 +1791,32 @@ const App = () => {
   return (
     <div className="min-h-screen flex bg-slate-50 font-sans text-slate-900">
       {/* Sidebar (same as before) */}
-      <aside className="w-64 bg-slate-900 text-slate-300 flex-shrink-0 hidden md:flex flex-col">
+      <aside className="w-64 bg-slate-700 text-slate-200 flex-shrink-0 hidden md:flex flex-col">
         <div className="p-6">
           <div className="flex items-center gap-2 text-white font-bold text-xl">
             <Calculator className="text-blue-400" />
             <span>TaxMaster</span>
           </div>
-          <p className="text-xs text-slate-500 mt-1">통합고용세액공제 관리</p>
+          <p className="text-xs text-slate-300 mt-1">통합고용세액공제 관리</p>
         </div>
         <nav className="flex-1 px-3 space-y-1">
-          <button onClick={() => handleNavigate('dashboard')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${view === 'dashboard' ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/20' : 'hover:bg-slate-800'}`}>
-            <LayoutDashboard size={18} /> 대시보드
+          <button onClick={() => handleNavigate('dashboard')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${view === 'dashboard' ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/20' : 'text-slate-200 hover:bg-slate-600'}`}>
+            <LayoutDashboard size={18} /> 처음 화면
           </button>
-          <button onClick={() => handleNavigate('check')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${view === 'check' ? 'bg-blue-600 text-white' : 'hover:bg-slate-800'}`}>
-            <CheckCircle2 size={18} /> 자격 확인 Q&A
+          <button onClick={() => handleNavigate('check')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${view === 'check' ? 'bg-blue-600 text-white' : 'text-slate-200 hover:bg-slate-600'}`}>
+            <CheckCircle2 size={18} /> 자격 확인후 회사등록
           </button>
+          {user && user.role === 'admin' && (
+            <button onClick={() => handleNavigate('users')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${view === 'users' ? 'bg-blue-600 text-white' : 'text-slate-200 hover:bg-slate-600'}`}>
+              <UserIcon size={18} /> 회원 관리
+            </button>
+          )}
         </nav>
-        <div className="p-4 border-t border-slate-800">
+        <div className="p-4 border-t border-slate-600">
           <div className="flex items-center gap-3 px-3 py-2">
-            <div className="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center shrink-0"><UserIcon size={14} /></div>
-            <div className="text-sm overflow-hidden"><div className="text-white font-medium truncate">{user.name}</div><div className="text-xs text-slate-500 flex items-center gap-1">{user.role === 'admin' ? (<><ShieldCheck size={10} /> 관리자</>) : ('담당자')}</div></div>
-            <button onClick={() => { setUser(null); setView('dashboard'); }} className="ml-auto text-slate-400 hover:text-white transition-colors" title="로그아웃"><LogOut size={16} /></button>
+            <div className="w-8 h-8 rounded-full bg-slate-600 flex items-center justify-center shrink-0"><UserIcon size={14} className="text-slate-200" /></div>
+            <div className="text-sm overflow-hidden"><div className="text-white font-medium truncate">{user.name}</div><div className="text-xs text-slate-300 flex items-center gap-1">{user.role === 'admin' ? (<><ShieldCheck size={10} /> 관리자</>) : ('담당자')}</div></div>
+            <button onClick={() => { setUser(null); setView('dashboard'); }} className="ml-auto text-slate-300 hover:text-white transition-colors" title="로그아웃"><LogOut size={16} /></button>
           </div>
         </div>
       </aside>
@@ -997,7 +1842,10 @@ const App = () => {
               <EligibilityCheck onComplete={(eligible) => { alert(eligible ? "공제 대상 가능성이 높습니다!" : "공제 대상이 아닐 수 있습니다."); handleNavigate('register'); }} />
             )}
             {view === 'detail' && selectedCompany && (
-              <CompanyDetail company={selectedCompany} onBack={() => handleNavigate('dashboard')} onUpdateData={handleUpdateMonthlyData} />
+              <CompanyDetail company={selectedCompany} onBack={() => handleNavigate('dashboard')} onUpdateData={handleUpdateMonthlyData} onUpdateCompany={handleUpdateCompany} />
+            )}
+            {view === 'users' && (
+              <UserManagement currentUser={user} users={users} onUpdateUsers={setUsers} />
             )}
           </div>
         </div>
