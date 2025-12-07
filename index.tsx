@@ -505,7 +505,7 @@ const FirebaseConfigModal = ({ isOpen, onClose, onConnect }: { isOpen: boolean, 
 // --- Application Screens ---
 
 // 0. Login Screen
-const LoginScreen = ({ onLogin, onConnectCloud }: { onLogin: (user: User) => void, onConnectCloud: () => void }) => {
+const LoginScreen = ({ onLogin }: { onLogin: (user: User) => void }) => {
   const [name, setName] = useState('김관리');
   const [password, setPassword] = useState('123456');
   const [error, setError] = useState('');
@@ -1693,7 +1693,6 @@ const App = () => {
   const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(null);
   const [companies, setCompanies] = useState<Company[]>(MOCK_COMPANIES);
   const [users, setUsers] = useState<User[]>(MOCK_USERS);
-  const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
   const [isLoadingDB, setIsLoadingDB] = useState(false);
 
   // Sync with Supabase if connected
@@ -1778,16 +1777,7 @@ const App = () => {
 
   // Auth Guard
   if (!user) {
-    return (
-      <>
-        <LoginScreen onLogin={handleLogin} onConnectCloud={() => setIsConfigModalOpen(true)} />
-        <FirebaseConfigModal 
-          isOpen={isConfigModalOpen} 
-          onClose={() => setIsConfigModalOpen(false)} 
-          onConnect={handleConnectCloud} 
-        />
-      </>
-    );
+    return <LoginScreen onLogin={handleLogin} />;
   }
 
   return (
