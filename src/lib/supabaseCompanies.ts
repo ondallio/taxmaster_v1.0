@@ -1,5 +1,12 @@
-import { supabase } from './supabase';
+import { supabase, isSupabaseConnected } from './supabase';
 import type { Company, MonthlyCount } from '../types';
+
+// Supabase 연결 확인
+function checkConnection() {
+  if (!isSupabaseConnected()) {
+    throw new Error('Supabase is not connected. Please check your environment variables.');
+  }
+}
 
 // Supabase 데이터를 앱 타입으로 변환
 function mapSupabaseToCompany(data: any, monthlyData: MonthlyCount[] = []): Company {
@@ -36,7 +43,8 @@ function mapCompanyToSupabase(company: Partial<Company>) {
 
 // 회사 목록 조회
 export async function getCompanies(userId?: string): Promise<Company[]> {
-  let query = supabase
+  checkConnection();
+  let query = supabase!
     .from('companies')
     .select(`
       *,
@@ -72,7 +80,8 @@ export async function getCompanies(userId?: string): Promise<Company[]> {
 
 // 특정 회사 조회
 export async function getCompany(companyId: string): Promise<Company | null> {
-  const { data, error } = await supabase
+  checkConnection();
+  const { data, error } = await supabase!
     .from('companies')
     .select(`
       *,
@@ -105,9 +114,10 @@ export async function getCompany(companyId: string): Promise<Company | null> {
 
 // 새 회사 추가
 export async function createCompany(company: Omit<Company, 'id' | 'createdAt'>): Promise<Company> {
+  checkConnection();
   const supabaseData = mapCompanyToSupabase(company);
 
-  const { data, error } = await supabase
+  const { data, error } = await supabase!
     .from('companies')
     .insert([supabaseData])
     .select()
@@ -125,9 +135,10 @@ export async function updateCompany(
   companyId: string,
   updates: Partial<Omit<Company, 'id' | 'createdAt' | 'ownerId'>>
 ): Promise<Company> {
+  checkConnection();
   const supabaseData = mapCompanyToSupabase(updates);
 
-  const { data, error } = await supabase
+  const { data, error } = await supabase!
     .from('companies')
     .update(supabaseData)
     .eq('id', companyId)
@@ -143,7 +154,8 @@ export async function updateCompany(
 
 // 회사 삭제
 export async function deleteCompany(companyId: string): Promise<void> {
-  const { error } = await supabase
+  checkConnection();
+  const { error } = await supabase!
     .from('companies')
     .delete()
     .eq('id', companyId);
@@ -158,6 +170,7 @@ export async function upsertMonthlyData(
   companyId: string,
   monthlyData: MonthlyCount[]
 ): Promise<void> {
+  checkConnection();
   const supabaseData = monthlyData.map(md => ({
     company_id: companyId,
     year: md.year,
@@ -166,7 +179,7 @@ export async function upsertMonthlyData(
     youth: md.youth
   }));
 
-  const { error } = await supabase
+  const { error } = await supabase!
     .from('monthly_data')
     .upsert(supabaseData, {
       onConflict: 'company_id,year,month'

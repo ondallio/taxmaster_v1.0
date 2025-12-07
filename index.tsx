@@ -30,8 +30,8 @@ import {
 } from 'lucide-react';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
-import { initializeApp } from 'firebase/app';
-import { getFirestore, collection, getDocs, addDoc, updateDoc, doc, setDoc, query, where } from 'firebase/firestore';
+import { isSupabaseConnected } from './src/lib/supabase';
+import { getCompanies, createCompany, updateCompany, upsertMonthlyData } from './src/lib/supabaseCompanies';
 
 // --- Types & Interfaces ---
 
@@ -99,20 +99,8 @@ const CREDIT_RATES = {
 
 // --- DB Service Abstraction ---
 
-let db: any = null; // Firestore instance
-let isFirebaseConnected = false;
-
-const initFirebase = (config: any) => {
-  try {
-    const app = initializeApp(config);
-    db = getFirestore(app);
-    isFirebaseConnected = true;
-    return true;
-  } catch (e) {
-    console.error("Firebase Init Error", e);
-    return false;
-  }
-};
+// Supabase가 .env.local에서 자동으로 초기화됩니다
+const isDatabaseConnected = isSupabaseConnected();
 
 // --- Mock Data ---
 
@@ -745,10 +733,10 @@ const Dashboard = ({ user, companies, onNavigate, refresh }: { user: User, compa
             <h1 className="text-2xl font-bold text-slate-900">
               {user.role === 'admin' ? '전체 거래처 현황 (관리자)' : '내 담당 거래처'}
             </h1>
-            {isFirebaseConnected && <Badge variant="indigo">Live DB</Badge>}
+            {isDatabaseConnected && <Badge variant="indigo">Live DB</Badge>}
           </div>
           <p className="text-slate-500 text-sm mt-1">
-            {user.name}님, {isFirebaseConnected ? '클라우드 데이터베이스에 연결되어 있습니다.' : '현재 데모 모드입니다 (새로고침 시 데이터 초기화).'}
+            {user.name}님, {isDatabaseConnected ? '클라우드 데이터베이스에 연결되어 있습니다.' : '현재 데모 모드입니다 (새로고침 시 데이터 초기화).'}
           </p>
         </div>
         <div className="flex gap-2">
@@ -1101,7 +1089,7 @@ const CompanyDetail = ({ company, onBack, onUpdateData, onUpdateCompany }: { com
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold text-slate-900">{company.name}</h1>
-            {isFirebaseConnected && <Cloud size={16} className="text-emerald-500" />}
+            {isDatabaseConnected && <Cloud size={16} className="text-emerald-500" />}
           </div>
           <p className="text-slate-500 text-sm">{company.businessNumber} | {company.ceoName} | {company.size === 'small' ? '중소기업' : '중견/대기업'}</p>
         </div>
@@ -1696,27 +1684,27 @@ const App = () => {
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
   const [isLoadingDB, setIsLoadingDB] = useState(false);
 
-  // Sync with Firestore if connected
+  // Sync with Supabase if connected
   const fetchCompanies = async () => {
-    if (!isFirebaseConnected) return;
+    if (!isDatabaseConnected) return;
     setIsLoadingDB(true);
     try {
-      const q = query(collection(db, 'companies'));
-      const snapshot = await getDocs(q);
-      const dbCompanies = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Company));
+      const userId = user?.role === 'admin' ? undefined : user?.id;
+      const dbCompanies = await getCompanies(userId);
       setCompanies(dbCompanies);
     } catch (e) {
-      console.error("Fetch Error", e);
+      console.error("Supabase Fetch Error:", e);
+      alert('데이터 조회 실패: ' + (e as Error).message);
     } finally {
       setIsLoadingDB(false);
     }
   };
 
   useEffect(() => {
-    if (isFirebaseConnected && user) {
+    if (isDatabaseConnected && user) {
       fetchCompanies();
     }
-  }, [isFirebaseConnected, user]);
+  }, [isDatabaseConnected, user]);
 
   const handleNavigate = (target: string, id?: string) => {
     if (id) setSelectedCompanyId(id);
@@ -1724,11 +1712,16 @@ const App = () => {
   };
 
   const handleRegister = async (newCompany: Company) => {
-    if (isFirebaseConnected) {
-      // Save to Firestore
-      const { id, ...data } = newCompany;
-      await addDoc(collection(db, 'companies'), data);
-      await fetchCompanies(); // Refresh
+    if (isDatabaseConnected) {
+      try {
+        const { id, createdAt, ...data } = newCompany;
+        await createCompany(data);
+        await fetchCompanies(); // Refresh
+      } catch (e) {
+        console.error("Company creation error:", e);
+        alert('회사 등록 실패: ' + (e as Error).message);
+        return;
+      }
     } else {
       setCompanies([...companies, newCompany]);
     }
@@ -1736,20 +1729,29 @@ const App = () => {
   };
 
   const handleUpdateMonthlyData = async (id: string, data: MonthlyCount[]) => {
-    if (isFirebaseConnected) {
-       const companyRef = doc(db, 'companies', id);
-       await updateDoc(companyRef, { monthlyData: data });
-       await fetchCompanies();
+    if (isDatabaseConnected) {
+      try {
+        await upsertMonthlyData(id, data);
+        await fetchCompanies();
+      } catch (e) {
+        console.error("Monthly data update error:", e);
+        throw e; // 상위로 에러 전파
+      }
     } else {
        setCompanies(prev => prev.map(c => c.id === id ? { ...c, monthlyData: data } : c));
     }
   };
 
   const handleUpdateCompany = async (updated: Company) => {
-    if (isFirebaseConnected) {
-       const companyRef = doc(db, 'companies', updated.id);
-       await updateDoc(companyRef, updated);
-       await fetchCompanies();
+    if (isDatabaseConnected) {
+      try {
+        const { id, createdAt, ownerId, monthlyData, ...updates } = updated;
+        await updateCompany(id, updates);
+        await fetchCompanies();
+      } catch (e) {
+        console.error("Company update error:", e);
+        throw e; // 상위로 에러 전파
+      }
     } else {
        setCompanies(prev => prev.map(c => c.id === updated.id ? updated : c));
     }
@@ -1758,18 +1760,6 @@ const App = () => {
   const handleLogin = (loggedInUser: User) => {
     setUser(loggedInUser);
     setView('dashboard');
-  };
-
-  const handleConnectCloud = (config: any) => {
-    const success = initFirebase(config);
-    if (success) {
-      setIsConfigModalOpen(false);
-      alert("Google Cloud Firestore에 성공적으로 연결되었습니다.");
-      // If user is already logged in, fetch data immediately
-      if (user) fetchCompanies();
-    } else {
-      alert("연결 실패. 콘솔을 확인해주세요.");
-    }
   };
 
   const selectedCompany = companies.find(c => c.id === selectedCompanyId);
