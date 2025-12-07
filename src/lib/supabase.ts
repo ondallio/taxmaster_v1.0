@@ -13,9 +13,13 @@ export const supabase = (supabaseUrl && supabaseAnonKey)
       auth: {
         persistSession: false
       },
+      db: {
+        schema: 'public'
+      },
       global: {
         headers: {
-          'apikey': supabaseAnonKey
+          'Accept': 'application/json',
+          'Content-Type': 'application/json'
         }
       }
     })
