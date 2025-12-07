@@ -117,9 +117,14 @@ export async function loginUser(name: string, password: string): Promise<User> {
     .select('id, name, role, created_at')
     .eq('name', name)
     .eq('password', password)
-    .single();
+    .maybeSingle();
 
-  if (error || !data) {
+  if (error) {
+    console.error('Login error:', error);
+    throw new Error('이름 또는 비밀번호를 확인해주세요');
+  }
+
+  if (!data) {
     throw new Error('이름 또는 비밀번호를 확인해주세요');
   }
 
