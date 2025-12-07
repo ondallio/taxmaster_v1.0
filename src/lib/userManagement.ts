@@ -103,3 +103,25 @@ export async function deleteUser(userId: string, currentUserId: string): Promise
     throw new Error('사용자 삭제 실패: ' + error.message);
   }
 }
+
+/**
+ * 사용자 로그인 (이름과 비밀번호로 인증)
+ */
+export async function loginUser(name: string, password: string): Promise<User> {
+  if (!supabase) {
+    throw new Error('Supabase가 연결되지 않았습니다');
+  }
+
+  const { data, error } = await supabase
+    .from('users')
+    .select('id, name, role, created_at')
+    .eq('name', name)
+    .eq('password', password)
+    .single();
+
+  if (error || !data) {
+    throw new Error('이름 또는 비밀번호를 확인해주세요');
+  }
+
+  return data;
+}

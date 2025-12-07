@@ -32,6 +32,7 @@ import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { isSupabaseConnected } from './src/lib/supabase';
 import { getCompanies, createCompany, updateCompany, upsertMonthlyData } from './src/lib/supabaseCompanies';
+import { loginUser } from './src/lib/userManagement';
 
 // --- Types & Interfaces ---
 
@@ -39,9 +40,9 @@ type UserRole = 'admin' | 'staff';
 
 interface User {
   id: string;
-  email: string;
   name: string;
   role: UserRole;
+  created_at?: string;
 }
 
 type CompanySize = 'small' | 'medium' | 'large';
@@ -105,9 +106,9 @@ const isDatabaseConnected = isSupabaseConnected();
 // --- Mock Data ---
 
 const MOCK_USERS: User[] = [
-  { id: 'admin-1', email: 'admin@taxcorp.com', name: '김관리', role: 'admin' },
-  { id: 'staff-1', email: 'staff@taxcorp.com', name: '이담당', role: 'staff' },
-  { id: 'staff-2', email: 'park@taxcorp.com', name: '박담당', role: 'staff' } 
+  { id: 'admin-1', name: '김관리', role: 'admin' },
+  { id: 'staff-1', name: '이담당', role: 'staff' },
+  { id: 'staff-2', name: '박담당', role: 'staff' }
 ];
 
 const MOCK_COMPANIES: Company[] = [
@@ -505,26 +506,35 @@ const FirebaseConfigModal = ({ isOpen, onClose, onConnect }: { isOpen: boolean, 
 
 // 0. Login Screen
 const LoginScreen = ({ onLogin, onConnectCloud }: { onLogin: (user: User) => void, onConnectCloud: () => void }) => {
-  const [email, setEmail] = useState('staff@taxcorp.com');
-  const [password, setPassword] = useState('1234');
+  const [name, setName] = useState('김관리');
+  const [password, setPassword] = useState('123456');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
 
-    // Simulate API Call for Auth (DB Auth is separate in this hybrid model)
-    setTimeout(() => {
-      const user = MOCK_USERS.find(u => u.email === email);
-      if (user) {
+    try {
+      if (isDatabaseConnected) {
+        // Supabase 로그인
+        const user = await loginUser(name, password);
         onLogin(user);
       } else {
-        setError('이메일 또는 비밀번호를 확인해주세요.');
-        setLoading(false);
+        // DEMO 모드: MOCK_USERS 사용
+        const user = MOCK_USERS.find(u => u.name === name && password === '123456');
+        if (user) {
+          onLogin(user);
+        } else {
+          setError('이름 또는 비밀번호를 확인해주세요.');
+          setLoading(false);
+        }
       }
-    }, 800);
+    } catch (err) {
+      setError((err as Error).message);
+      setLoading(false);
+    }
   };
 
   return (
@@ -542,23 +552,25 @@ const LoginScreen = ({ onLogin, onConnectCloud }: { onLogin: (user: User) => voi
           <h2 className="text-xl font-bold text-slate-900 mb-6">로그인</h2>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">이메일</label>
-              <input 
-                type="email"
+              <label className="block text-sm font-medium text-slate-700 mb-1">이름</label>
+              <input
+                type="text"
                 required
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                placeholder="name@company.com"
-                value={email}
-                onChange={e => setEmail(e.target.value)}
+                placeholder="김관리"
+                value={name}
+                onChange={e => setName(e.target.value)}
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">비밀번호</label>
-              <input 
+              <label className="block text-sm font-medium text-slate-700 mb-1">비밀번호 (6자리)</label>
+              <input
                 type="password"
                 required
+                minLength={6}
+                maxLength={6}
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                placeholder="••••••••"
+                placeholder="123456"
                 value={password}
                 onChange={e => setPassword(e.target.value)}
               />
@@ -576,21 +588,21 @@ const LoginScreen = ({ onLogin, onConnectCloud }: { onLogin: (user: User) => voi
           </form>
 
           <div className="mt-6 pt-6 border-t border-slate-100">
-            <div className="text-xs text-slate-500 text-center mb-4">데모 계정 정보 (클릭하여 복사)</div>
+            <div className="text-xs text-slate-500 text-center mb-4">계정 정보 (클릭하여 입력)</div>
             <div className="grid grid-cols-2 gap-3">
-              <button 
-                onClick={() => setEmail('admin@taxcorp.com')}
+              <button
+                onClick={() => { setName('김관리'); setPassword('123456'); }}
                 className="text-xs bg-slate-50 p-2 rounded border hover:bg-slate-100 text-left"
               >
                 <span className="font-bold block text-slate-900">관리자 (Admin)</span>
-                admin@taxcorp.com
+                김관리 / 123456
               </button>
-              <button 
-                onClick={() => setEmail('staff@taxcorp.com')}
+              <button
+                onClick={() => { setName('이담당'); setPassword('123456'); }}
                 className="text-xs bg-slate-50 p-2 rounded border hover:bg-slate-100 text-left"
               >
                 <span className="font-bold block text-slate-900">담당자 (Staff)</span>
-                staff@taxcorp.com
+                이담당 / 123456
               </button>
             </div>
           </div>

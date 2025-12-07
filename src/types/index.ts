@@ -1,3 +1,12 @@
+export type UserRole = 'admin' | 'staff';
+
+export interface User {
+  id: string;
+  name: string;
+  role: UserRole;
+  created_at?: string;
+}
+
 export type CompanySize = 'small' | 'medium' | 'large';
 export type LocationType = 'capital' | 'non_capital';
 
