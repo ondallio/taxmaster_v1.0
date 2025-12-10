@@ -32,7 +32,8 @@ import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { isSupabaseConnected } from './src/lib/supabase';
 import { getCompanies, createCompany, updateCompany, upsertMonthlyData } from './src/lib/supabaseCompanies';
-import { loginUser } from './src/lib/userManagement';
+import { loginUser, getUsers, createUser as createUserDB, updateUser as updateUserDB, deleteUser as deleteUserDB } from './src/lib/userManagement';
+import type { CreateUserDto } from './src/lib/userManagement';
 
 // --- Types & Interfaces ---
 
@@ -905,42 +906,366 @@ const Dashboard = ({ user, companies, onNavigate, refresh }: { user: User, compa
   );
 };
 
-// 2. Eligibility Check (Q&A) - (Same as before)
-const EligibilityCheck = ({ onComplete }: { onComplete: (eligible: boolean) => void }) => {
+// 2. Eligibility Check (Q&A) - 통합고용세액공제 자격 확인 (조세특례제한법 제29조의8)
+const EligibilityCheck = ({ onComplete }: { onComplete: (eligible: boolean, details: Record<string, any>) => void }) => {
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, any>>({});
+  const [showResult, setShowResult] = useState(false);
+  
   const questions = [
-    { id: 'size', title: '귀사의 기업 규모는 무엇입니까?', options: [{ value: 'small', label: '중소기업' }, { value: 'medium', label: '중견기업' }, { value: 'large', label: '대기업' }] },
-    { id: 'location', title: '본점 또는 주된 사업장의 소재지는 어디입니까?', options: [{ value: 'capital', label: '수도권 (서울, 인천, 경기)' }, { value: 'non_capital', label: '비수도권 (지방)' }] },
-    { id: 'industry', title: '소비성 서비스업(호텔, 주점 등)에 해당합니까?', options: [{ value: 'no', label: '아니오' }, { value: 'yes', label: '예 (공제 제외)' }] },
-    { id: 'increase', title: '전년 대비 상시근로자 수가 증가했습니까?', options: [{ value: 'yes', label: '예, 증가했습니다' }, { value: 'no', label: '아니오' }] }
+    // 1. 기업 기본 정보
+    { 
+      id: 'size', 
+      category: '기업 기본 정보',
+      title: '귀사의 기업 규모는 무엇입니까?',
+      description: '중소기업기본법 또는 조세특례제한법상 기준에 따라 판단합니다.',
+      options: [
+        { value: 'small', label: '중소기업', hint: '가장 높은 공제율 적용' },
+        { value: 'medium', label: '중견기업', hint: '중간 수준 공제율 적용' },
+        { value: 'large', label: '대기업', hint: '청년등만 공제 가능' }
+      ]
+    },
+    { 
+      id: 'location', 
+      category: '기업 기본 정보',
+      title: '본점 또는 주된 사업장의 소재지는 어디입니까?',
+      description: '수도권 과밀억제권역 여부에 따라 공제액이 달라집니다.',
+      options: [
+        { value: 'capital', label: '수도권 (서울, 인천, 경기)', hint: '표준 공제율' },
+        { value: 'non_capital', label: '비수도권 (지방)', hint: '추가 공제 혜택' }
+      ]
+    },
+    
+    // 2. 제외 업종 확인
+    { 
+      id: 'excluded_industry', 
+      category: '제외 업종 확인',
+      title: '다음 업종에 해당합니까?',
+      description: '조세특례제한법 시행령 제27조에 따른 공제 제외 업종입니다.',
+      options: [
+        { value: 'no', label: '해당 없음 (공제 가능)', hint: '다음 단계로 진행' },
+        { value: 'hotel', label: '호텔업, 여관업', hint: '공제 제외' },
+        { value: 'liquor', label: '주점업 (일반유흥, 무도유흥, 단란주점)', hint: '공제 제외' },
+        { value: 'gambling', label: '도박/사행성 게임업', hint: '공제 제외' },
+        { value: 'entertainment', label: '기타 오락/유흥업', hint: '공제 제외' }
+      ]
+    },
+    
+    // 3. 상시근로자 요건
+    { 
+      id: 'contract_type', 
+      category: '상시근로자 요건',
+      title: '증가한 근로자의 근로계약 기간은?',
+      description: '상시근로자는 근로계약기간이 1년 이상이어야 합니다.',
+      options: [
+        { value: 'permanent', label: '1년 이상 (정규직 또는 1년 이상 계약)', hint: '상시근로자 인정' },
+        { value: 'temporary', label: '1년 미만 계약직', hint: '상시근로자 제외' },
+        { value: 'daily', label: '일용직', hint: '상시근로자 제외' }
+      ]
+    },
+    { 
+      id: 'work_hours', 
+      category: '상시근로자 요건',
+      title: '증가한 근로자의 주당 근로시간은?',
+      description: '상시근로자는 주당 소정근로시간이 15시간 이상이어야 합니다.',
+      options: [
+        { value: 'fulltime', label: '주 15시간 이상', hint: '상시근로자 인정' },
+        { value: 'parttime', label: '주 15시간 미만 (단시간 근로자)', hint: '상시근로자 제외' }
+      ]
+    },
+    { 
+      id: 'worker_exclusion', 
+      category: '상시근로자 요건',
+      title: '증가한 근로자 중 다음에 해당하는 사람이 있습니까?',
+      description: '다음에 해당하면 상시근로자에서 제외됩니다.',
+      options: [
+        { value: 'none', label: '해당 없음', hint: '모두 상시근로자로 인정' },
+        { value: 'executive', label: '임원 (등기/비등기)', hint: '상시근로자 제외' },
+        { value: 'shareholder', label: '최대주주 또는 그 배우자/직계존비속', hint: '상시근로자 제외' },
+        { value: 'owner_family', label: '개인사업자 본인/배우자/직계존비속', hint: '상시근로자 제외' }
+      ]
+    },
+    
+    // 4. 고용 증가 확인
+    { 
+      id: 'increase', 
+      category: '고용 증가 확인',
+      title: '전년 대비 상시근로자 수가 증가했습니까?',
+      description: '해당 과세연도의 상시근로자 수가 직전 과세연도보다 증가해야 합니다.',
+      options: [
+        { value: 'yes', label: '예, 증가했습니다', hint: '공제 대상' },
+        { value: 'no', label: '아니오, 동일하거나 감소', hint: '공제 불가' }
+      ]
+    },
+    { 
+      id: 'youth_increase', 
+      category: '고용 증가 확인',
+      title: '증가한 인원 중 청년등(청년, 장애인, 60세 이상, 경력단절여성)이 있습니까?',
+      description: '청년등은 더 높은 공제율이 적용됩니다. 청년: 15세~34세 (병역이행 시 최대 6년 추가)',
+      options: [
+        { value: 'yes', label: '예, 청년등이 포함되어 있습니다', hint: '높은 공제율 적용' },
+        { value: 'no', label: '아니오, 일반 근로자만 증가', hint: '일반 공제율 적용' },
+        { value: 'all_youth', label: '전원 청년등입니다', hint: '최대 공제 혜택' }
+      ]
+    },
+    
+    // 5. 사후관리 및 기타 요건
+    { 
+      id: 'maintain_employment', 
+      category: '사후관리 요건',
+      title: '공제 후 2년간 상시근로자 수를 유지할 수 있습니까?',
+      description: '공제받은 후 2년 내 상시근로자가 감소하면 공제액을 추징당합니다.',
+      options: [
+        { value: 'yes', label: '예, 유지 가능합니다', hint: '공제 진행 가능' },
+        { value: 'uncertain', label: '불확실합니다', hint: '추징 위험 있음' },
+        { value: 'no', label: '감소 예정입니다', hint: '추징 위험 높음' }
+      ]
+    },
+    { 
+      id: 'tax_delinquency', 
+      category: '기타 요건',
+      title: '현재 국세 체납이 있습니까?',
+      description: '국세 체납이 있는 경우 세액공제 적용이 제한될 수 있습니다.',
+      options: [
+        { value: 'no', label: '체납 없음', hint: '공제 적용 가능' },
+        { value: 'yes', label: '체납 있음', hint: '체납 해결 후 진행 권장' }
+      ]
+    },
+    { 
+      id: 'minimum_tax', 
+      category: '기타 요건',
+      title: '최저한세 적용 대상입니까?',
+      description: '최저한세 적용 시 공제 한도가 제한될 수 있습니다.',
+      options: [
+        { value: 'no', label: '아니오 / 잘 모르겠습니다', hint: '일반적 공제 적용' },
+        { value: 'yes', label: '예, 최저한세 적용 대상입니다', hint: '공제 한도 제한 가능' }
+      ]
+    }
   ];
+
   const handleAnswer = (value: any) => {
     const currentQ = questions[step];
     const newAnswers = { ...answers, [currentQ.id]: value };
     setAnswers(newAnswers);
-    if (step < questions.length - 1) setStep(step + 1);
-    else {
-      const isEligible = newAnswers.industry === 'no' && newAnswers.increase === 'yes';
-      onComplete(isEligible);
+    
+    if (step < questions.length - 1) {
+      setStep(step + 1);
+    } else {
+      setShowResult(true);
     }
   };
+
+  const calculateEligibility = () => {
+    const issues: string[] = [];
+    let isEligible = true;
+    let creditType = 'general'; // 'youth' | 'general' | 'both'
+
+    // 제외 업종 체크
+    if (answers.excluded_industry !== 'no') {
+      issues.push('❌ 소비성서비스업 등 제외 업종에 해당합니다.');
+      isEligible = false;
+    }
+
+    // 상시근로자 요건 체크
+    if (answers.contract_type !== 'permanent') {
+      issues.push('❌ 1년 미만 계약직/일용직은 상시근로자로 인정되지 않습니다.');
+      isEligible = false;
+    }
+    if (answers.work_hours === 'parttime') {
+      issues.push('❌ 주 15시간 미만 단시간 근로자는 상시근로자로 인정되지 않습니다.');
+      isEligible = false;
+    }
+    if (answers.worker_exclusion !== 'none') {
+      issues.push('⚠️ 임원/최대주주 관계자 등은 상시근로자에서 제외됩니다.');
+    }
+
+    // 고용 증가 체크
+    if (answers.increase !== 'yes') {
+      issues.push('❌ 상시근로자 수가 증가하지 않으면 공제를 받을 수 없습니다.');
+      isEligible = false;
+    }
+
+    // 청년등 여부
+    if (answers.youth_increase === 'yes' || answers.youth_increase === 'all_youth') {
+      creditType = answers.youth_increase === 'all_youth' ? 'youth' : 'both';
+    }
+
+    // 사후관리 경고
+    if (answers.maintain_employment === 'uncertain') {
+      issues.push('⚠️ 2년 내 고용 감소 시 공제액 추징 위험이 있습니다.');
+    } else if (answers.maintain_employment === 'no') {
+      issues.push('⚠️ 고용 감소 예정 시 공제 신청을 신중히 검토하세요.');
+    }
+
+    // 체납 경고
+    if (answers.tax_delinquency === 'yes') {
+      issues.push('⚠️ 국세 체납이 있으면 세액공제 적용이 제한될 수 있습니다.');
+    }
+
+    // 최저한세 경고
+    if (answers.minimum_tax === 'yes') {
+      issues.push('⚠️ 최저한세 적용 시 공제액이 제한될 수 있습니다.');
+    }
+
+    return { isEligible, issues, creditType, answers };
+  };
+
+  const handleComplete = () => {
+    const result = calculateEligibility();
+    onComplete(result.isEligible, result);
+  };
+
+  if (showResult) {
+    const result = calculateEligibility();
+    const rates = CREDIT_RATES[answers.size as keyof typeof CREDIT_RATES]?.[answers.location as 'capital' | 'non_capital'];
+    
+    return (
+      <div className="max-w-2xl mx-auto py-10">
+        <Card className="p-8">
+          <div className="text-center mb-8">
+            {result.isEligible ? (
+              <>
+                <div className="w-16 h-16 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                  <CheckCircle2 className="w-10 h-10 text-emerald-600" />
+                </div>
+                <h2 className="text-2xl font-bold text-emerald-700">공제 대상 가능성이 높습니다!</h2>
+              </>
+            ) : (
+              <>
+                <div className="w-16 h-16 bg-rose-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                  <XCircle className="w-10 h-10 text-rose-600" />
+                </div>
+                <h2 className="text-2xl font-bold text-rose-700">공제 요건을 충족하지 않습니다</h2>
+              </>
+            )}
+          </div>
+
+          {/* 예상 공제액 정보 */}
+          {result.isEligible && rates && (
+            <div className="bg-blue-50 border border-blue-200 rounded-xl p-6 mb-6">
+              <h3 className="font-bold text-blue-800 mb-3">💰 예상 1인당 공제액</h3>
+              <div className="grid grid-cols-2 gap-4 text-sm">
+                <div className="bg-white rounded-lg p-3">
+                  <div className="text-slate-500">청년등 (청년, 장애인 등)</div>
+                  <div className="text-xl font-bold text-blue-600">{formatCurrency(rates.youth)}</div>
+                </div>
+                <div className="bg-white rounded-lg p-3">
+                  <div className="text-slate-500">일반 근로자</div>
+                  <div className="text-xl font-bold text-slate-700">{formatCurrency(rates.general)}</div>
+                </div>
+              </div>
+              <p className="text-xs text-blue-600 mt-3">
+                * {answers.size === 'small' ? '중소기업' : answers.size === 'medium' ? '중견기업' : '대기업'} / 
+                {answers.location === 'capital' ? ' 수도권' : ' 비수도권'} 기준
+              </p>
+            </div>
+          )}
+
+          {/* 확인 결과 상세 */}
+          <div className="space-y-3 mb-8">
+            <h3 className="font-bold text-slate-800">📋 확인 결과</h3>
+            {result.issues.length > 0 ? (
+              result.issues.map((issue, idx) => (
+                <div key={idx} className={`p-3 rounded-lg text-sm ${
+                  issue.startsWith('❌') ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'
+                }`}>
+                  {issue}
+                </div>
+              ))
+            ) : (
+              <div className="p-3 rounded-lg text-sm bg-emerald-50 text-emerald-700">
+                ✅ 모든 기본 요건을 충족합니다.
+              </div>
+            )}
+          </div>
+
+          {/* 안내 사항 */}
+          <div className="bg-slate-50 rounded-lg p-4 mb-6 text-sm text-slate-600">
+            <h4 className="font-bold text-slate-700 mb-2">📌 유의사항</h4>
+            <ul className="space-y-1 list-disc list-inside">
+              <li>본 결과는 간이 자격 확인이며, 실제 공제 적용은 세무 전문가의 검토가 필요합니다.</li>
+              <li>상시근로자 수는 월평균으로 계산되며, 12월 입사도 1/12로 반영됩니다.</li>
+              <li>공제 후 2년간 고용을 유지하지 않으면 공제액이 추징됩니다.</li>
+            </ul>
+          </div>
+
+          <div className="flex gap-3">
+            <Button variant="outline" className="flex-1" onClick={() => { setStep(0); setAnswers({}); setShowResult(false); }}>
+              다시 확인하기
+            </Button>
+            <Button className="flex-1" onClick={handleComplete}>
+              회사 등록으로 이동
+            </Button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  const currentQ = questions[step];
+  const progress = ((step + 1) / questions.length) * 100;
+
   return (
     <div className="max-w-2xl mx-auto py-10">
       <Card className="p-8">
-        <h2 className="text-2xl font-bold mb-6 text-center">세액공제 자격 확인</h2>
-        <div className="mb-8">
-          <div className="h-2 bg-slate-100 rounded-full"><div className="h-2 bg-blue-600 rounded-full transition-all duration-300" style={{ width: `${((step + 1) / questions.length) * 100}%` }}></div></div>
+        <div className="flex items-center justify-between mb-2">
+          <h2 className="text-2xl font-bold">세액공제 자격 확인</h2>
+          <span className="text-sm text-slate-500">{step + 1} / {questions.length}</span>
         </div>
-        <h3 className="text-xl font-medium text-slate-800 mb-6 text-center">{questions[step].title}</h3>
+        <p className="text-sm text-slate-500 mb-6">통합고용세액공제 (조세특례제한법 제29조의8)</p>
+        
+        {/* 진행률 바 */}
+        <div className="mb-8">
+          <div className="h-2 bg-slate-100 rounded-full">
+            <div 
+              className="h-2 bg-blue-600 rounded-full transition-all duration-300" 
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+        </div>
+
+        {/* 카테고리 표시 */}
+        <div className="mb-4">
+          <span className="text-xs font-medium text-blue-600 bg-blue-50 px-2 py-1 rounded">
+            {currentQ.category}
+          </span>
+        </div>
+
+        {/* 질문 */}
+        <h3 className="text-xl font-medium text-slate-800 mb-2">{currentQ.title}</h3>
+        {currentQ.description && (
+          <p className="text-sm text-slate-500 mb-6">{currentQ.description}</p>
+        )}
+
+        {/* 선택지 */}
         <div className="grid gap-3">
-          {questions[step].options.map((opt, idx) => (
-            <button key={opt.value} className="w-full text-left p-4 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50 transition-all flex items-center gap-3 group" onClick={() => handleAnswer(opt.value)}>
-              <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center text-sm font-bold group-hover:bg-blue-200 group-hover:text-blue-700">{idx + 1}</div>
-              <span className="font-medium text-slate-700 group-hover:text-blue-900">{opt.label}</span>
+          {currentQ.options.map((opt, idx) => (
+            <button 
+              key={opt.value} 
+              className="w-full text-left p-4 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50 transition-all flex items-center gap-3 group"
+              onClick={() => handleAnswer(opt.value)}
+            >
+              <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center text-sm font-bold group-hover:bg-blue-200 group-hover:text-blue-700 shrink-0">
+                {idx + 1}
+              </div>
+              <div className="flex-1">
+                <span className="font-medium text-slate-700 group-hover:text-blue-900">{opt.label}</span>
+                {opt.hint && (
+                  <span className="block text-xs text-slate-400 mt-0.5">{opt.hint}</span>
+                )}
+              </div>
             </button>
           ))}
         </div>
+
+        {/* 이전 버튼 */}
+        {step > 0 && (
+          <div className="mt-6 pt-4 border-t">
+            <Button variant="ghost" onClick={() => setStep(step - 1)}>
+              <ArrowLeft size={16} /> 이전 질문
+            </Button>
+          </div>
+        )}
       </Card>
     </div>
   );
@@ -1052,8 +1377,12 @@ const CompanyDetail = ({ company, onBack, onUpdateData, onUpdateCompany }: { com
     try {
       const pdfDoc = await PDFDocument.create();
       pdfDoc.registerFontkit(fontkit);
-      const fontUrl = 'https://fonts.gstatic.com/s/nanumgothic/v23/PN_3Rfi-oW3hYwmKDpxS7F_z_tLfxno.woff2';
-      const fontBytes = await fetch(fontUrl).then(res => res.arrayBuffer());
+      
+      // 로컬 폰트 사용 (public/fonts/NanumGothicLight.ttf)
+      const fontBytes = await fetch('/fonts/NanumGothicLight.ttf').then(res => {
+        if (!res.ok) throw new Error('폰트 파일을 찾을 수 없습니다. public/fonts/NanumGothicLight.ttf 파일을 확인하세요.');
+        return res.arrayBuffer();
+      });
       const customFont = await pdfDoc.embedFont(fontBytes);
       const page = pdfDoc.addPage([595.28, 841.89]);
       const { width, height } = page.getSize();
@@ -1375,10 +1704,12 @@ const CompanyDetail = ({ company, onBack, onUpdateData, onUpdateCompany }: { com
 };
 
 // 4. User Management (Admin only)
-const UserManagement = ({ currentUser, users, onUpdateUsers }: { currentUser: User, users: User[], onUpdateUsers: (users: User[]) => void }) => {
+const UserManagement = ({ currentUser, users, onUpdateUsers, onRefreshUsers }: { currentUser: User, users: User[], onUpdateUsers: (users: User[]) => void, onRefreshUsers: () => Promise<void> }) => {
   const [showForm, setShowForm] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [formData, setFormData] = useState({ name: '', email: '', password: '123456', role: 'staff' as 'admin' | 'staff' });
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   if (currentUser.role !== 'admin') {
     return (
@@ -1389,36 +1720,49 @@ const UserManagement = ({ currentUser, users, onUpdateUsers }: { currentUser: Us
     );
   }
 
-  const handleCreateUser = (e: React.FormEvent) => {
+  const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name || !formData.email) {
-      alert('이름과 이메일을 입력해주세요');
+    if (!formData.name) {
+      alert('이름을 입력해주세요');
       return;
     }
     if (formData.password.length !== 6) {
       alert('비밀번호는 6자리여야 합니다');
       return;
     }
-    const newUser: User = {
-      id: `user-${Date.now()}`,
-      ...formData
-    };
-    onUpdateUsers([...users, newUser]);
-    setFormData({ name: '', email: '', password: '123456', role: 'staff' });
-    setShowForm(false);
+
+    setIsLoading(true);
+    setError(null);
+    try {
+      const userData: CreateUserDto = {
+        name: formData.name,
+        password: formData.password,
+        role: formData.role
+      };
+      await createUserDB(userData);
+      await onRefreshUsers();
+      setFormData({ name: '', email: '', password: '123456', role: 'staff' });
+      setShowForm(false);
+      console.log('✅ 사용자 생성됨:', formData.name);
+    } catch (err: any) {
+      setError(err.message);
+      console.error('사용자 생성 실패:', err);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleEditUser = (user: User) => {
     setEditingUser(user);
-    setFormData({ name: user.name, email: user.email, password: '123456', role: user.role });
+    setFormData({ name: user.name, email: '', password: '123456', role: user.role });
   };
 
-  const handleUpdateUser = (e: React.FormEvent) => {
+  const handleUpdateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser) return;
 
-    if (!formData.name || !formData.email) {
-      alert('이름과 이메일을 입력해주세요');
+    if (!formData.name) {
+      alert('이름을 입력해주세요');
       return;
     }
     if (formData.password.length !== 6) {
@@ -1426,17 +1770,23 @@ const UserManagement = ({ currentUser, users, onUpdateUsers }: { currentUser: Us
       return;
     }
 
-    const updatedUsers = users.map(u =>
-      u.id === editingUser.id
-        ? { ...u, name: formData.name, email: formData.email, password: formData.password, role: formData.role }
-        : u
-    );
-    onUpdateUsers(updatedUsers);
-    setEditingUser(null);
-    setFormData({ name: '', email: '', password: '123456', role: 'staff' });
+    setIsLoading(true);
+    setError(null);
+    try {
+      await updateUserDB(editingUser.id, { name: formData.name, role: formData.role, password: formData.password });
+      await onRefreshUsers();
+      setEditingUser(null);
+      setFormData({ name: '', email: '', password: '123456', role: 'staff' });
+      console.log('✅ 사용자 수정됨:', formData.name);
+    } catch (err: any) {
+      setError(err.message);
+      console.error('사용자 수정 실패:', err);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleDeleteUser = (userId: string) => {
+  const handleDeleteUser = async (userId: string) => {
     if (userId === currentUser.id) {
       alert('자기 자신은 삭제할 수 없습니다');
       return;
@@ -1444,17 +1794,35 @@ const UserManagement = ({ currentUser, users, onUpdateUsers }: { currentUser: Us
     if (!confirm('정말로 이 사용자를 삭제하시겠습니까?')) {
       return;
     }
-    onUpdateUsers(users.filter(u => u.id !== userId));
+
+    setIsLoading(true);
+    setError(null);
+    try {
+      await deleteUserDB(userId, currentUser.id);
+      await onRefreshUsers();
+      console.log('✅ 사용자 삭제됨');
+    } catch (err: any) {
+      setError(err.message);
+      console.error('사용자 삭제 실패:', err);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <h1 className="text-2xl font-bold text-slate-900">사용자 관리</h1>
-        <Button onClick={() => setShowForm(!showForm)}>
+        <Button onClick={() => setShowForm(!showForm)} disabled={isLoading}>
           {showForm ? '취소' : '신규 사용자 추가'}
         </Button>
       </div>
+
+      {error && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-600 p-4 rounded-lg">
+          {error}
+        </div>
+      )}
 
       {showForm && (
         <Card className="p-6">
@@ -1472,19 +1840,19 @@ const UserManagement = ({ currentUser, users, onUpdateUsers }: { currentUser: Us
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">이메일</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1">이메일 (선택)</label>
                 <input
                   type="email"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                  required
+                  placeholder="선택 사항"
                 />
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">비밀번호 (6자리)</label>
                 <input
-                  type="password"
+                  type="text"
                   value={formData.password}
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
@@ -1504,7 +1872,7 @@ const UserManagement = ({ currentUser, users, onUpdateUsers }: { currentUser: Us
                 </select>
               </div>
             </div>
-            <Button type="submit">생성</Button>
+            <Button type="submit" disabled={isLoading}>{isLoading ? '생성 중...' : '생성'}</Button>
           </form>
         </Card>
       )}
@@ -1536,19 +1904,19 @@ const UserManagement = ({ currentUser, users, onUpdateUsers }: { currentUser: Us
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">이메일</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1">이메일 (선택)</label>
                 <input
                   type="email"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                  required
+                  placeholder="선택 사항"
                 />
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">비밀번호 (6자리)</label>
                 <input
-                  type="password"
+                  type="text"
                   value={formData.password}
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
@@ -1590,7 +1958,6 @@ const UserManagement = ({ currentUser, users, onUpdateUsers }: { currentUser: Us
           <thead className="bg-slate-50 border-b border-slate-200">
             <tr>
               <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">이름</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">이메일</th>
               <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">역할</th>
               <th className="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">작업</th>
             </tr>
@@ -1599,7 +1966,6 @@ const UserManagement = ({ currentUser, users, onUpdateUsers }: { currentUser: Us
             {users.map(user => (
               <tr key={user.id}>
                 <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-slate-900">{user.name}</td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600">{user.email}</td>
                 <td className="px-6 py-4 whitespace-nowrap text-sm">
                   {user.role === 'admin' ? (
                     <Badge variant="indigo">관리자</Badge>
@@ -1711,9 +2077,20 @@ const App = () => {
     }
   };
 
+  const fetchUsersFromDB = async () => {
+    try {
+      const dbUsers = await getUsers();
+      setUsers(dbUsers);
+    } catch (e) {
+      console.error("Users Fetch Error:", e);
+      // 에러 시 MOCK 데이터 유지
+    }
+  };
+
   useEffect(() => {
     if (isDatabaseConnected && user) {
       fetchCompanies();
+      fetchUsersFromDB();
     }
   }, [isDatabaseConnected, user]);
 
@@ -1831,13 +2208,16 @@ const App = () => {
               <RegisterCompany user={user} onSave={handleRegister} onCancel={() => handleNavigate('dashboard')} />
             )}
             {view === 'check' && (
-              <EligibilityCheck onComplete={(eligible) => { alert(eligible ? "공제 대상 가능성이 높습니다!" : "공제 대상이 아닐 수 있습니다."); handleNavigate('register'); }} />
+              <EligibilityCheck onComplete={(eligible, details) => { 
+                console.log('자격 확인 결과:', details);
+                handleNavigate('register'); 
+              }} />
             )}
             {view === 'detail' && selectedCompany && (
               <CompanyDetail company={selectedCompany} onBack={() => handleNavigate('dashboard')} onUpdateData={handleUpdateMonthlyData} onUpdateCompany={handleUpdateCompany} />
             )}
             {view === 'users' && (
-              <UserManagement currentUser={user} users={users} onUpdateUsers={setUsers} />
+              <UserManagement currentUser={user} users={users} onUpdateUsers={setUsers} onRefreshUsers={fetchUsersFromDB} />
             )}
           </div>
         </div>

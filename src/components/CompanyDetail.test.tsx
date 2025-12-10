@@ -60,9 +60,9 @@ describe('CompanyDetail 컴포넌트', () => {
     expect(screen.getByText('2024년 2월')).toBeInTheDocument();
     expect(screen.getByText('2024년 3월')).toBeInTheDocument();
 
-    // 직원 수 데이터 확인
-    expect(screen.getByText('10')).toBeInTheDocument(); // 1월 전체
-    expect(screen.getByText('5')).toBeInTheDocument(); // 1월 청년
+    // 직원 수 데이터 확인 (단위: 명)
+    expect(screen.getByText('10명')).toBeInTheDocument(); // 1월 전체
+    expect(screen.getAllByText('5명').length).toBeGreaterThan(0); // 1월 청년 및 일반
   });
 
   it('세금 공제 계산 결과 표시', () => {
@@ -85,6 +85,7 @@ describe('CompanyDetail 컴포넌트', () => {
     const taxCreditResults: TaxCreditResult[] = [
       {
         year: 2024,
+        creditYear: 1,
         totalIncrease: 5,
         youthIncrease: 3,
         generalIncrease: 2,

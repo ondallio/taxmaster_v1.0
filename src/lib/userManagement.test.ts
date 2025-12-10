@@ -5,7 +5,8 @@ import { supabase } from './supabase';
 vi.mock('./supabase', () => ({
   supabase: {
     from: vi.fn()
-  }
+  },
+  isSupabaseConnected: vi.fn(() => true) // Supabase 연결 상태로 모킹
 }));
 
 describe('사용자 관리', () => {
@@ -30,7 +31,7 @@ describe('사용자 관리', () => {
         order: mockOrder
       });
 
-      (supabase.from as any).mockReturnValue({
+      (supabase!.from as any).mockReturnValue({
         select: mockSelect
       });
 
@@ -39,7 +40,7 @@ describe('사용자 관리', () => {
 
       // Then: 모든 사용자 반환
       expect(result).toEqual(mockUsers);
-      expect(supabase.from).toHaveBeenCalledWith('users');
+      expect(supabase!.from).toHaveBeenCalledWith('users');
       expect(mockSelect).toHaveBeenCalledWith('id, name, role, created_at');
       expect(mockOrder).toHaveBeenCalledWith('created_at', { ascending: true });
     });
@@ -53,7 +54,7 @@ describe('사용자 관리', () => {
         })
       });
 
-      (supabase.from as any).mockReturnValue({
+      (supabase!.from as any).mockReturnValue({
         select: mockSelect
       });
 
@@ -86,7 +87,7 @@ describe('사용자 관리', () => {
         select: mockSelect
       });
 
-      (supabase.from as any).mockReturnValue({
+      (supabase!.from as any).mockReturnValue({
         insert: mockInsert
       });
 
@@ -95,7 +96,7 @@ describe('사용자 관리', () => {
 
       // Then: 생성된 사용자 반환
       expect(result).toEqual(createdUser);
-      expect(supabase.from).toHaveBeenCalledWith('users');
+      expect(supabase!.from).toHaveBeenCalledWith('users');
       expect(mockInsert).toHaveBeenCalledWith([newUser]);
     });
 
@@ -116,7 +117,7 @@ describe('사용자 관리', () => {
         select: mockSelect
       });
 
-      (supabase.from as any).mockReturnValue({
+      (supabase!.from as any).mockReturnValue({
         insert: mockInsert
       });
 
@@ -174,7 +175,7 @@ describe('사용자 관리', () => {
         eq: mockEq
       });
 
-      (supabase.from as any).mockReturnValue({
+      (supabase!.from as any).mockReturnValue({
         update: mockUpdate
       });
 
@@ -207,7 +208,7 @@ describe('사용자 관리', () => {
         eq: mockEq
       });
 
-      (supabase.from as any).mockReturnValue({
+      (supabase!.from as any).mockReturnValue({
         update: mockUpdate
       });
 
@@ -234,7 +235,7 @@ describe('사용자 관리', () => {
         eq: mockEq
       });
 
-      (supabase.from as any).mockReturnValue({
+      (supabase!.from as any).mockReturnValue({
         update: mockUpdate
       });
 
@@ -258,7 +259,7 @@ describe('사용자 관리', () => {
         eq: mockEq
       });
 
-      (supabase.from as any).mockReturnValue({
+      (supabase!.from as any).mockReturnValue({
         delete: mockDelete
       });
 
@@ -266,7 +267,7 @@ describe('사용자 관리', () => {
       await deleteUser(userId, currentUserId);
 
       // Then: 삭제 성공
-      expect(supabase.from).toHaveBeenCalledWith('users');
+      expect(supabase!.from).toHaveBeenCalledWith('users');
       expect(mockDelete).toHaveBeenCalled();
       expect(mockEq).toHaveBeenCalledWith('id', userId);
     });
@@ -291,7 +292,7 @@ describe('사용자 관리', () => {
         eq: mockEq
       });
 
-      (supabase.from as any).mockReturnValue({
+      (supabase!.from as any).mockReturnValue({
         delete: mockDelete
       });
 

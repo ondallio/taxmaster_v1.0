@@ -7,7 +7,8 @@ import type { MonthlyCount } from '../types';
 vi.mock('./supabase', () => ({
   supabase: {
     from: vi.fn()
-  }
+  },
+  isSupabaseConnected: vi.fn(() => true) // 연결된 상태로 모킹
 }));
 
 describe('Supabase 월별 데이터 동기화', () => {
@@ -28,7 +29,7 @@ describe('Supabase 월별 데이터 동기화', () => {
       upsert: mockUpsert
     });
 
-    (supabase.from as any) = mockFrom;
+    (supabase!.from as any) = mockFrom;
 
     // When: 월별 데이터 저장
     await upsertMonthlyData(companyId, monthlyData);
@@ -68,7 +69,7 @@ describe('Supabase 월별 데이터 동기화', () => {
       upsert: mockUpsert
     });
 
-    (supabase.from as any) = mockFrom;
+    (supabase!.from as any) = mockFrom;
 
     // When: 수정된 월별 데이터 저장
     await upsertMonthlyData(companyId, updatedData);

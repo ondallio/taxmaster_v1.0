@@ -6,7 +6,8 @@ import { supabase } from './supabase';
 vi.mock('./supabase', () => ({
   supabase: {
     from: vi.fn()
-  }
+  },
+  isSupabaseConnected: vi.fn(() => true) // 연결된 상태로 모킹
 }));
 
 describe('에러 처리', () => {
@@ -29,7 +30,7 @@ describe('에러 처리', () => {
       select: mockSelect
     });
 
-    (supabase.from as any) = mockFrom;
+    (supabase!.from as any) = mockFrom;
 
     // When: 회사 목록 조회 시도
     // Then: 명확한 에러 메시지를 반환함
@@ -54,7 +55,7 @@ describe('에러 처리', () => {
       select: mockSelect
     });
 
-    (supabase.from as any) = mockFrom;
+    (supabase!.from as any) = mockFrom;
 
     // When & Then: 에러가 발생하면 한글 메시지 포함
     await expect(getCompanies()).rejects.toThrow('회사 목록 조회 실패');
